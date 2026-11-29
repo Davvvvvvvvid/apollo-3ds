@@ -850,7 +850,8 @@ class UpperScreenView @JvmOverloads constructor(
                         }
                     }
                 }
-                val useWasmThree = (cgfxRenderEngine == CgfxRenderEngine.WASM_THREE)
+                val useWasmThree = (cgfxRenderEngine == CgfxRenderEngine.WASM_THREE || cgfxRenderEngine == CgfxRenderEngine.SHOWCASE_3D)
+                val webEngineMode = if (cgfxRenderEngine == CgfxRenderEngine.SHOWCASE_3D) "showcase" else "pica"
                 val useSpicaLike = (cgfxRenderEngine == CgfxRenderEngine.SPICA || cgfxRenderEngine == CgfxRenderEngine.PICA_HOME)
                 val useHomeMenuFixes = (cgfxRenderEngine == CgfxRenderEngine.PICA_HOME)
                 val cgfxRawBytes = if (cgfxPath.isNotBlank()) {
@@ -898,6 +899,7 @@ class UpperScreenView @JvmOverloads constructor(
                                 useWasmThree -> {
                                     cgfxBannerView.visibility = View.GONE
                                     cgfxWebBannerView.visibility = View.VISIBLE
+                                    cgfxWebBannerView.renderEngineMode = webEngineMode
                                     cgfxWebBannerView.setCgfxBytes(cgfxPath, wasmCgfxBytes, title = item.title)
                                 }
                                 useSpicaLike -> {
@@ -2488,8 +2490,9 @@ class UpperScreenView @JvmOverloads constructor(
             }
 
             // 同步更新实时 CGFX 3D 原机横幅视图 (cgfxBannerView / cgfxWebBannerView) 的坐标、尺寸与陀螺仪视差
-            val activeCgfxView: View = if (cgfxRenderEngine == CgfxRenderEngine.WASM_THREE) cgfxWebBannerView else cgfxBannerView
-            val inactiveCgfxView: View = if (cgfxRenderEngine == CgfxRenderEngine.WASM_THREE) cgfxBannerView else cgfxWebBannerView
+            val isWebEngine = (cgfxRenderEngine == CgfxRenderEngine.WASM_THREE || cgfxRenderEngine == CgfxRenderEngine.SHOWCASE_3D)
+            val activeCgfxView: View = if (isWebEngine) cgfxWebBannerView else cgfxBannerView
+            val inactiveCgfxView: View = if (isWebEngine) cgfxBannerView else cgfxWebBannerView
             if (inactiveCgfxView.visibility != View.GONE) {
                 post {
                     if (inactiveCgfxView.visibility != View.GONE) {

@@ -43,7 +43,10 @@ class CgfxWebBannerView @JvmOverloads constructor(
     private val modelDataMap = ConcurrentHashMap<String, ByteArray>()
     private var activeModelId: String? = null
     private var activeTitle: String = ""
+    private var activeEngineMode: String = "pica"
     private var pendingLoadId: String? = null
+
+    var renderEngineMode: String = "pica"
 
     // 手势触控旋转交互状态
     private var startTouchX: Float = 0f
@@ -202,13 +205,14 @@ class CgfxWebBannerView @JvmOverloads constructor(
         }
 
         val safeKey = key.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        if (activeModelId == safeKey && modelDataMap.containsKey(safeKey)) {
+        if (activeModelId == safeKey && activeEngineMode == renderEngineMode && modelDataMap.containsKey(safeKey)) {
             return
         }
 
         modelDataMap[safeKey] = bytes
         activeModelId = safeKey
         activeTitle = title
+        activeEngineMode = renderEngineMode
         webView.alpha = 0f
 
         if (pageLoaded) {
@@ -223,11 +227,12 @@ class CgfxWebBannerView @JvmOverloads constructor(
         val quotedId = JSONObject.quote(safeKey)
         val quotedLocale = JSONObject.quote(localeTag)
         val quotedTitle = JSONObject.quote(title.ifBlank { safeKey })
+        val quotedMode = JSONObject.quote(renderEngineMode)
         val w = if (width > 0) width else 400
         val h = if (height > 0) height else 240
 
         webView.post {
-            val js = "window.dsosBanner && (window.dsosBanner.viewport($w, $h), window.dsosBanner.configure(true, true), window.dsosBanner.load($quotedId, true, $quotedLocale, $quotedTitle));"
+            val js = "window.dsosBanner && (window.dsosBanner.setMode && window.dsosBanner.setMode($quotedMode), window.dsosBanner.viewport($w, $h), window.dsosBanner.configure(true, true), window.dsosBanner.load($quotedId, true, $quotedLocale, $quotedTitle, $quotedMode));"
             webView.evaluateJavascript(js, null)
         }
     }
