@@ -91,6 +91,8 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
     private var hasAutoScannedOnResume: Boolean = false
     // 视频原声播放状态：true=停止背景音乐并播放上屏视频原声；false=恢复背景音乐且视频静音
     private var isVideoAudioMode: Boolean = false
+    private var savedUpperMode3dsBeforeVideo: UpperDisplayMode? = null
+    private var savedUpperModeOtherBeforeVideo: UpperDisplayMode? = null
     private var lastSlotLaunchTimestamp: Long = 0L
 
     // 自动随机轮播任务句柄
@@ -681,20 +683,22 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
         val theme = ThemeCatalog.getById(repo.themeId)
         val filter = com.gameconsole.launcher3ds.model.VideoFilterType.fromId(repo.videoFilterId)
         val disabledLibs = repo.getDisabledMediaLibs()
+        val active3dsMode = if (isVideoAudioMode && savedUpperMode3dsBeforeVideo != null) UpperDisplayMode.LOGO_HERO else repo.upperDisplayMode3ds
+        val activeOtherMode = if (isVideoAudioMode && savedUpperModeOtherBeforeVideo != null) UpperDisplayMode.LOGO_HERO else repo.upperDisplayMode
         upperScreenView.currentTheme = theme
         upperScreenView.videoFilter = filter
-        upperScreenView.upperDisplayMode3ds = repo.upperDisplayMode3ds
+        upperScreenView.upperDisplayMode3ds = active3dsMode
         upperScreenView.cgfxRenderEngine = repo.cgfxRenderEngine
-        upperScreenView.upperDisplayModeOther = repo.upperDisplayMode
+        upperScreenView.upperDisplayModeOther = activeOtherMode
         upperScreenView.isVideoPreviewEnabled = repo.isVideoPreviewEnabled
         lowerScreenView.currentTheme = theme
         lowerScreenView.currentVideoFilter = filter
         lowerScreenView.gameDescriptionResolver = { slot -> repo.resolveGameDescription(slot) }
         lowerScreenView.pegasusInspectionProvider = { platformId -> repo.inspectPegasusMetadataForPlatform(platformId) }
         lowerScreenView.hasPegasusMetadataProvider = { platformId -> repo.hasPegasusMetadata(platformId) }
-        lowerScreenView.upperDisplayMode3ds = repo.upperDisplayMode3ds
+        lowerScreenView.upperDisplayMode3ds = active3dsMode
         lowerScreenView.cgfxRenderEngine = repo.cgfxRenderEngine
-        lowerScreenView.upperDisplayMode = repo.upperDisplayMode
+        lowerScreenView.upperDisplayMode = activeOtherMode
         lowerScreenView.showUpperBoxart = repo.showUpperBoxart
         lowerScreenView.showUpperLogo = repo.showUpperLogo
         lowerScreenView.isVideoPreviewEnabled = repo.isVideoPreviewEnabled
@@ -1543,39 +1547,52 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
     override fun onVideoAudioToggleRequested() {
         val currentSlot = upperScreenView.selectedSlot
         val hasBanner = currentSlot != null && currentSlot.bannerAnimationPath.isNotBlank()
+        val enteringVideoMode = if (hasBanner) !upperScreenView.isPreviewVideoPlaying else !isVideoAudioMode
 
-        if (hasBanner) {
-            val willShowPreview = !upperScreenView.isPreviewVideoPlaying
-            upperScreenView.isPreviewVideoPlaying = willShowPreview
-            upperScreenView.isVideoAudioEnabled = willShowPreview
-            lowerScreenView.isVideoAudioEnabled = willShowPreview
-            isVideoAudioMode = willShowPreview
-            SoundEffectEngine.playSelectApplet()
+        SoundEffectEngine.playSelectApplet()
 
-            if (willShowPreview) {
-                SoundEffectEngine.stopBgm()
-                Toast.makeText(dialogContext(), "▶ 已切换为：实机演示视频播放 (原声已开启)", Toast.LENGTH_SHORT).show()
-            } else {
-                if (repo.bgmEnabled) {
-                    SoundEffectEngine.startBgm()
-                }
-                Toast.makeText(dialogContext(), "✨ 已切换为：3DS 原版 3D 横幅动效", Toast.LENGTH_SHORT).show()
+        if (enteringVideoMode) {
+            if (savedUpperMode3dsBeforeVideo == null) {
+                savedUpperMode3dsBeforeVideo = upperScreenView.upperDisplayMode3ds
             }
+            if (savedUpperModeOtherBeforeVideo == null) {
+                savedUpperModeOtherBeforeVideo = upperScreenView.upperDisplayModeOther
+            }
+            isVideoAudioMode = true
+            upperScreenView.isPreviewVideoPlaying = true
+            upperScreenView.isVideoAudioEnabled = true
+            lowerScreenView.isVideoAudioEnabled = true
+
+            // 切换到「上屏 Logo + 视频预览」模式
+            upperScreenView.upperDisplayMode3ds = UpperDisplayMode.LOGO_HERO
+            upperScreenView.upperDisplayModeOther = UpperDisplayMode.LOGO_HERO
+            lowerScreenView.upperDisplayMode3ds = UpperDisplayMode.LOGO_HERO
+            lowerScreenView.upperDisplayMode = UpperDisplayMode.LOGO_HERO
+
+            SoundEffectEngine.stopBgm()
+            Toast.makeText(dialogContext(), "▶ 已切换为：上屏 Logo + 视频预览（再按还原）", Toast.LENGTH_SHORT).show()
         } else {
-            isVideoAudioMode = !isVideoAudioMode
-            upperScreenView.isVideoAudioEnabled = isVideoAudioMode
-            lowerScreenView.isVideoAudioEnabled = isVideoAudioMode
-            SoundEffectEngine.playSelectApplet()
+            val restored3ds = savedUpperMode3dsBeforeVideo ?: repo.upperDisplayMode3ds
+            val restoredOther = savedUpperModeOtherBeforeVideo ?: repo.upperDisplayMode
+            savedUpperMode3dsBeforeVideo = null
+            savedUpperModeOtherBeforeVideo = null
 
-            if (isVideoAudioMode) {
-                SoundEffectEngine.stopBgm()
-                Toast.makeText(dialogContext(), "🔊 已开启视频原声（背景音乐已暂停，再按一次切回）", Toast.LENGTH_SHORT).show()
-            } else {
-                if (repo.bgmEnabled) {
-                    SoundEffectEngine.startBgm()
-                }
-                Toast.makeText(dialogContext(), "🎵 已恢复背景音乐（视频静音）", Toast.LENGTH_SHORT).show()
+            isVideoAudioMode = false
+            upperScreenView.isPreviewVideoPlaying = false
+            upperScreenView.isVideoAudioEnabled = false
+            lowerScreenView.isVideoAudioEnabled = false
+
+            // 还原之前的上屏显示模式
+            upperScreenView.upperDisplayMode3ds = restored3ds
+            upperScreenView.upperDisplayModeOther = restoredOther
+            lowerScreenView.upperDisplayMode3ds = restored3ds
+            lowerScreenView.upperDisplayMode = restoredOther
+
+            if (repo.bgmEnabled) {
+                SoundEffectEngine.startBgm()
             }
+            val restoredLabel = if (currentSlot?.type == PlatformType.N3DS) restored3ds.shortLabel else restoredOther.shortLabel
+            Toast.makeText(dialogContext(), "✨ 已还原为：$restoredLabel", Toast.LENGTH_SHORT).show()
         }
     }
 
