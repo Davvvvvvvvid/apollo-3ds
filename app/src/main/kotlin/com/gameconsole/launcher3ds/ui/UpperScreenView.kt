@@ -581,44 +581,20 @@ class UpperScreenView @JvmOverloads constructor(
     }
 
     private fun registerSensorListener() {
-        if (isSensorRegistered) return
-        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
-        val rotVec = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-        val gravity = sm.getDefaultSensor(Sensor.TYPE_GRAVITY)
-        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        val target = rotVec ?: gravity ?: accel
-        if (target != null) {
-            sm.registerListener(sensorListener, target, SensorManager.SENSOR_DELAY_GAME)
-            isSensorRegistered = true
-        }
+        // 已去掉上屏动画的重力感应/陀螺仪联动，保持视差偏移归零
+        targetSensorTiltX = 0f
+        targetSensorTiltY = 0f
+        smoothSensorTiltX = 0f
+        smoothSensorTiltY = 0f
+        isSensorRegistered = false
     }
 
     private fun unregisterSensorListener() {
-        if (!isSensorRegistered) return
-        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        sm?.unregisterListener(sensorListener)
         isSensorRegistered = false
     }
 
     private val sensorListener = object : SensorEventListener {
-        override fun onSensorChanged(event: SensorEvent) {
-            when (event.sensor.type) {
-                Sensor.TYPE_ROTATION_VECTOR -> {
-                    val rotMat = FloatArray(9)
-                    SensorManager.getRotationMatrixFromVector(rotMat, event.values)
-                    val orient = FloatArray(3)
-                    SensorManager.getOrientation(rotMat, orient)
-                    targetSensorTiltX = (orient[2] * 1.6f).coerceIn(-1.5f, 1.5f)
-                    targetSensorTiltY = (orient[1] * 1.6f).coerceIn(-1.5f, 1.5f)
-                }
-                Sensor.TYPE_GRAVITY, Sensor.TYPE_ACCELEROMETER -> {
-                    val ax = event.values[0] / 9.8f
-                    val ay = event.values[1] / 9.8f
-                    targetSensorTiltX = (-ax * 1.6f).coerceIn(-1.5f, 1.5f)
-                    targetSensorTiltY = ((ay - 0.5f) * 1.6f).coerceIn(-1.5f, 1.5f)
-                }
-            }
-        }
+        override fun onSensorChanged(event: SensorEvent) {}
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
 
@@ -2531,8 +2507,6 @@ class UpperScreenView @JvmOverloads constructor(
                 if (activeCgfxView === cgfxBannerView) {
                     cgfxBannerView.parallaxX = tiltX / 20f
                     cgfxBannerView.parallaxY = totalTiltY / 20f
-                } else if (activeCgfxView === cgfxWebBannerView) {
-                    cgfxWebBannerView.setRotationAngle(tiltX * 0.035f)
                 }
             } else {
                 if (cgfxBannerView.visibility != View.GONE || cgfxWebBannerView.visibility != View.GONE) {
