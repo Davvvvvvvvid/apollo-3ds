@@ -81,6 +81,7 @@ class LowerScreenView @JvmOverloads constructor(
         fun onCycleUpperDisplayModeRequested()
         fun onCycleUpperDisplayMode3dsRequested()
         fun onCycleCgfxRenderEngineRequested()
+        fun onAiVoiceSearchRequested()
         fun onPlatformToggled(platformId: String)
         fun onPresetOnly3dsRequested()
         fun onPresetHandheldsRequested()
@@ -601,6 +602,7 @@ class LowerScreenView @JvmOverloads constructor(
     private val gameLibraryBtnRect = RectF()
     private val videoAudioBtnRect = RectF()
     private val autoRandomBtnRect = RectF()
+    private val aiVoiceBtnRect = RectF()
     private val swapScreensBtnRect = RectF()
     private val appletRects = Array(2) { RectF() }
     private val zoomOutRect = RectF()
@@ -1085,11 +1087,11 @@ class LowerScreenView @JvmOverloads constructor(
         val padY = barH * 0.11f
         val btnSize = barH - padY * 2f
         val sideMargin = 16f
-        val smallBtnW = btnSize * 0.96f
 
-        // 3. 顶栏所有图标从最左侧边框平行等距分布到最右侧边框 (共 8 枚 3DS 独立大图标，宽敞通透)
-        val totalIcons = 8
+        // 3. 顶栏所有图标从最左侧边框平行等距分布到最右侧边框 (共 9 枚 3DS 独立大图标，含 AI 语音点播)
+        val totalIcons = 9
         val availBarW = w - sideMargin * 2f
+        val smallBtnW = (btnSize * 0.96f).coerceAtMost((availBarW - 6f * (totalIcons - 1)) / totalIcons)
         val gap = ((availBarW - smallBtnW * totalIcons) / (totalIcons - 1).coerceAtLeast(1)).coerceAtLeast(6f)
         val leftStart = sideMargin
 
@@ -1152,14 +1154,20 @@ class LowerScreenView @JvmOverloads constructor(
         drawBeveledButton(canvas, zoomOutRect, currentTheme.slotFillColor, currentTheme.slotBorderColor, 14f)
         drawZoomButtonSymbol(canvas, zoomOutRect, isZoomIn = false)
 
-        // 7: [+] 放大网格按钮 (倒数第 1 个图标)
+        // 7: [+] 放大网格按钮
         curLeft += smallBtnW + gap
         zoomInRect.set(curLeft, padY, curLeft + smallBtnW, barH - padY)
         drawBeveledButton(canvas, zoomInRect, currentTheme.slotFillColor, currentTheme.slotBorderColor, 14f)
         drawZoomButtonSymbol(canvas, zoomInRect, isZoomIn = true)
 
-        // 4. 当用户按 L2 / R2 键在顶栏 8 枚图标间切换时，绘制 3DS 四角发光选中框与悬浮功能名牌
-        if (selectedTopIconIndex in 0..7) {
+        // 8: [🎙️] AI 语音点播 / 语义找游戏 (最右侧)
+        curLeft += smallBtnW + gap
+        aiVoiceBtnRect.set(curLeft, padY, curLeft + smallBtnW, barH - padY)
+        drawBeveledButton(canvas, aiVoiceBtnRect, Color.parseColor("#EEF2FF"), Color.parseColor("#6366F1"), 14f, isPrimary = true)
+        drawAiVoiceButtonSymbol(canvas, aiVoiceBtnRect)
+
+        // 4. 当用户按 L2 / R2 键在顶栏 9 枚图标间切换时，绘制 3DS 四角发光选中框与悬浮功能名牌
+        if (selectedTopIconIndex in 0..8) {
             val targetRect = when (selectedTopIconIndex) {
                 0 -> homeSettingsRect
                 1 -> videoAudioBtnRect
@@ -1168,7 +1176,8 @@ class LowerScreenView @JvmOverloads constructor(
                 4 -> appletRects[1]
                 5 -> allAppsBtnRect
                 6 -> zoomOutRect
-                else -> zoomInRect
+                7 -> zoomInRect
+                else -> aiVoiceBtnRect
             }
             draw3dsCornerCursor(canvas, targetRect)
 
@@ -1180,7 +1189,8 @@ class LowerScreenView @JvmOverloads constructor(
                 4 -> "📂 游戏库与模拟器系统设置 (按A打开)"
                 5 -> "📱 全部已安装应用·副屏抽屉 (按A打开)"
                 6 -> "➖ 缩小游戏图标 (按A执行)"
-                else -> "➕ 放大游戏图标 (按A执行)"
+                7 -> "➕ 放大游戏图标 (按A执行)"
+                else -> "🎙️ AI 语音点播·语义找游戏 (按A打开)"
             }
             val tipText = "L2 ◀  $topLabel  ▶ R2"
             textPaint.textSize = (barH * 0.24f).coerceIn(12f, 18f)
@@ -1901,6 +1911,40 @@ class LowerScreenView @JvmOverloads constructor(
             canvas.drawPath(arrowPath, paint)
             canvas.restore()
         }
+    }
+
+    private fun drawAiVoiceButtonSymbol(canvas: Canvas, r: RectF) {
+        val cx = r.centerX()
+        val cy = r.centerY() - r.height() * 0.08f
+        val s = minOf(r.width(), r.height()) * 0.22f
+        val indigo = Color.parseColor("#4F46E5")
+
+        // 麦克风胶囊头
+        paint.style = Paint.Style.FILL
+        paint.color = indigo
+        paint.alpha = 255
+        val micRect = RectF(cx - s * 0.55f, cy - s * 1.15f, cx + s * 0.55f, cy + s * 0.35f)
+        canvas.drawRoundRect(micRect, s * 0.55f, s * 0.55f, paint)
+
+        // 麦克风 U 型支架与底座
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = (s * 0.22f).coerceAtLeast(2f)
+        paint.strokeCap = Paint.Cap.ROUND
+        val arcRect = RectF(cx - s * 0.9f, cy - s * 0.35f, cx + s * 0.9f, cy + s * 0.72f)
+        canvas.drawArc(arcRect, 0f, 180f, false, paint)
+        canvas.drawLine(cx, cy + s * 0.72f, cx, cy + s * 1.05f, paint)
+        canvas.drawLine(cx - s * 0.55f, cy + s * 1.05f, cx + s * 0.55f, cy + s * 1.05f, paint)
+        paint.style = Paint.Style.FILL
+
+        // 右上角 AI 闪光点
+        paint.color = Color.parseColor("#EC4899")
+        canvas.drawCircle(cx + s * 1.05f, cy - s * 0.95f, (s * 0.24f).coerceAtLeast(2.5f), paint)
+
+        // 底部微字 AI
+        textPaint.color = indigo
+        textPaint.textSize = (r.height() * 0.19f).coerceIn(8f, 12f)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("AI", cx, r.bottom - r.height() * 0.12f, textPaint)
     }
 
     private fun drawZoomButtonSymbol(canvas: Canvas, r: RectF, isZoomIn: Boolean) {
@@ -6164,6 +6208,11 @@ class LowerScreenView @JvmOverloads constructor(
             }
             return
         }
+        if (aiVoiceBtnRect.contains(x, y)) {
+            selectedTopIconIndex = -1
+            listener?.onAiVoiceSearchRequested()
+            return
+        }
 
         for (i in appletRects.indices) {
             if (appletRects[i].contains(x, y)) {
@@ -6409,7 +6458,7 @@ class LowerScreenView @JvmOverloads constructor(
      * 按 L2 / R2 键切换下屏顶部的 9 个功能图标（0=HOME设置, 1=游戏库与模拟器平台, 2=视频原声播放开关, 3=自动随机轮播, 4=游戏笔记, 5=桌面徽章, 6=滤镜·设置, 7=缩小网格, 8=放大网格）
      */
     fun stepTopBarIcon(delta: Int) {
-        val totalTopIcons = 8
+        val totalTopIcons = 9
         selectedTopIconIndex = if (selectedTopIconIndex < 0) {
             if (delta >= 0) 0 else totalTopIcons - 1
         } else {
@@ -6423,6 +6472,7 @@ class LowerScreenView @JvmOverloads constructor(
             4 -> applets[1]
             5 -> SystemAppletType.NONE
             6 -> SystemAppletType.NONE
+            7 -> SystemAppletType.NONE
             else -> SystemAppletType.NONE
         }
         listener?.onTopIconFocused(selectedTopIconIndex, previewApplet)
@@ -6430,7 +6480,7 @@ class LowerScreenView @JvmOverloads constructor(
     }
 
     fun activateFocusedTopIcon(): Boolean {
-        if (selectedTopIconIndex !in 0..7) return false
+        if (selectedTopIconIndex !in 0..8) return false
         when (selectedTopIconIndex) {
             0 -> openSettingsPanel(initialTab = 1) // 方案 A：第 1 个图标负责 HOME 桌面、主题与个性化
             1 -> listener?.onVideoAudioToggleRequested()
@@ -6440,7 +6490,7 @@ class LowerScreenView @JvmOverloads constructor(
             }
             3 -> listener?.onAppletClicked(applets[0])
             4 -> listener?.onAppletClicked(applets[1])
-            5 -> toggleAllAppsDrawer()             // 📱 全部已安装应用副屏抽屉 (倒数第 3 个图标)
+            5 -> toggleAllAppsDrawer()             // 📱 全部已安装应用副屏抽屉
             6 -> if (gridRows < 6) {
                 gridRows += 1
                 listener?.onZoomChanged(gridRows, zoomIn = false)
@@ -6449,6 +6499,7 @@ class LowerScreenView @JvmOverloads constructor(
                 gridRows -= 1
                 listener?.onZoomChanged(gridRows, zoomIn = true)
             }
+            8 -> listener?.onAiVoiceSearchRequested()
         }
         selectedTopIconIndex = -1
         invalidate()

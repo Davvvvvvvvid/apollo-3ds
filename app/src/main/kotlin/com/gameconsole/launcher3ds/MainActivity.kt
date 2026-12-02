@@ -16,8 +16,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.text.TextUtils
+import com.gameconsole.launcher3ds.ai.AiGameVoiceSearchManager
 import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
@@ -1737,6 +1741,445 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
         SoundEffectEngine.playSelectApplet()
         Toast.makeText(dialogContext(), "🧩 3DS 渲染方案已切换：${nextEngine.title}\n(${nextEngine.desc})", Toast.LENGTH_SHORT).show()
         syncViewsWithState()
+    }
+
+    override fun onAiVoiceSearchRequested() {
+        SoundEffectEngine.playSelectApplet()
+        showAiVoiceSearchDialog()
+    }
+
+    private fun resolveEffectiveDeepSeekConfig(): Triple<String, String, String> {
+        var apiKey = repo.aiDeepSeekApiKey.trim()
+        val baseUrl = repo.aiDeepSeekBaseUrl
+        val model = repo.aiDeepSeekModel
+        if (apiKey.isBlank()) {
+            val cRepo = com.gameconsole.launcher3ds.companion.repository.CompanionProfileRepository(this)
+            val allGames = AiGameVoiceSearchManager.collectPlayableGames(rootSlots, folderItems)
+            for (g in allGames) {
+                val p = cRepo.getProfileForGame(g.slot)
+                if (p.aiChat.apiKey.isNotBlank()) {
+                    apiKey = p.aiChat.apiKey.trim()
+                    break
+                }
+            }
+        }
+        return Triple(apiKey, baseUrl, model)
+    }
+
+    private fun showAiVoiceConfigDialog(onSaved: (() -> Unit)? = null) {
+        val ctx = dialogContext()
+        val (curKey, curUrl, curModel) = resolveEffectiveDeepSeekConfig()
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(44, 24, 44, 12)
+        }
+        val keyInput = EditText(ctx).apply {
+            hint = "DeepSeek / 硅基流动 API Key (sk-...)"
+            setText(curKey)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val urlInput = EditText(ctx).apply {
+            hint = "Base URL (默认 https://api.deepseek.com/v1)"
+            setText(curUrl)
+        }
+        val modelInput = EditText(ctx).apply {
+            hint = "模型名称 (如 deepseek-chat / deepseek-v4.1-flash)"
+            setText(curModel)
+        }
+        root.addView(TextView(ctx).apply { text = "API Key（留空则使用本地极速模糊匹配）："; textSize = 12f })
+        root.addView(keyInput)
+        root.addView(TextView(ctx).apply { text = "接口地址 Base URL："; textSize = 12f; setPadding(0, 12, 0, 0) })
+        root.addView(urlInput)
+        root.addView(TextView(ctx).apply { text = "模型名称 Model："; textSize = 12f; setPadding(0, 12, 0, 0) })
+        root.addView(modelInput)
+
+        AlertDialog.Builder(ctx)
+            .setTitle("🤖 配置 DeepSeek Flash 语音语义")
+            .setView(root)
+            .setPositiveButton("保存") { _, _ ->
+                repo.aiDeepSeekApiKey = keyInput.text.toString().trim()
+                repo.aiDeepSeekBaseUrl = urlInput.text.toString().trim()
+                repo.aiDeepSeekModel = modelInput.text.toString().trim()
+                Toast.makeText(ctx, "DeepSeek 配置已保存 (${repo.aiDeepSeekModel})", Toast.LENGTH_SHORT).show()
+                onSaved?.invoke()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showAiVoiceSearchDialog() {
+        val ctx = dialogContext()
+        var speechRecognizer: SpeechRecognizer? = null
+        var isListening = false
+
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(36, 26, 36, 20)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0F172A"))
+                cornerRadius = 24f
+                setStroke(2, Color.parseColor("#6366F1"))
+            }
+        }
+
+        // 标题行 + 配置按钮
+        val headerRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(ctx).apply {
+            text = "🎙️ AI 语音点播 · 零打字搜游戏"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val configBtn = Button(ctx).apply {
+            text = "⚙️ 模型配置"
+            textSize = 11f
+            setTextColor(Color.parseColor("#C7D2FE"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1E293B"))
+                cornerRadius = 14f
+                setStroke(1, Color.parseColor("#4F46E5"))
+            }
+            setPadding(20, 8, 20, 8)
+        }
+        headerRow.addView(titleTv)
+        headerRow.addView(configBtn)
+        container.addView(headerRow)
+
+        // 输入 + 语音 + 搜索行
+        val inputRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 18, 0, 10)
+        }
+        val queryEdit = EditText(ctx).apply {
+            hint = "说出或输入：如“打开马里奥赛车7”或“适合睡前玩的RPG”"
+            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.WHITE)
+            textSize = 13.5f
+            maxLines = 2
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1E293B"))
+                cornerRadius = 14f
+                setStroke(1, Color.parseColor("#334155"))
+            }
+            setPadding(20, 14, 20, 14)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val micBtn = Button(ctx).apply {
+            text = "🎙️ 说话"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#4F46E5"))
+                cornerRadius = 14f
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.leftMargin = 10
+            layoutParams = lp
+            setPadding(22, 12, 22, 12)
+        }
+        val searchBtn = Button(ctx).apply {
+            text = "🔍 匹配"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0EA5E9"))
+                cornerRadius = 14f
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.leftMargin = 8
+            layoutParams = lp
+            setPadding(22, 12, 22, 12)
+        }
+        inputRow.addView(queryEdit)
+        inputRow.addView(micBtn)
+        inputRow.addView(searchBtn)
+        container.addView(inputRow)
+
+        val statusTv = TextView(ctx).apply {
+            val (key, _, model) = resolveEffectiveDeepSeekConfig()
+            text = if (key.isNotBlank()) "🤖 已就绪：DeepSeek ($model) 语义点播" else "⚡ 本地极速语义模式（点击右上角可配置 DeepSeek Flash Key）"
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 11.5f
+            setPadding(4, 2, 4, 10)
+        }
+        container.addView(statusTv)
+
+        // 快捷例句芯片
+        val chipScroll = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
+        val chipRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val samples = listOf("打开马里奥赛车7", "找个动作冒险游戏", "塞尔达系列", "适合睡前玩的RPG", "宝可梦")
+        chipScroll.addView(chipRow)
+        container.addView(chipScroll)
+
+        // 结果列表容器
+        val resultScroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 380).apply {
+                topMargin = 12
+            }
+        }
+        val resultList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        resultScroll.addView(resultList)
+        container.addView(resultScroll)
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setView(container)
+            .setNegativeButton("关闭", null)
+            .create()
+
+        dialog.setOnDismissListener {
+            try {
+                speechRecognizer?.destroy()
+            } catch (_: Throwable) {}
+            speechRecognizer = null
+        }
+
+        fun runSearch(q: String) {
+            val cleanQ = q.trim()
+            if (cleanQ.isEmpty()) return
+            statusTv.text = "⏳ 正在语义检索游戏库..."
+            resultList.removeAllViews()
+            val (apiKey, baseUrl, model) = resolveEffectiveDeepSeekConfig()
+            AiGameVoiceSearchManager.searchGames(
+                query = cleanQ,
+                rootSlots = rootSlots,
+                folderItems = folderItems,
+                apiKey = apiKey,
+                baseUrl = baseUrl,
+                modelName = model,
+                callback = object : AiGameVoiceSearchManager.SearchCallback {
+                    override fun onSuccess(result: AiGameVoiceSearchManager.SearchResult) {
+                        val tag = if (result.usedAi) "🤖 AI" else "⚡ 本地"
+                        statusTv.text = "$tag：${result.reason}"
+                        resultList.removeAllViews()
+
+                        if (result.intent == "launch" && result.items.size == 1) {
+                            dialog.dismiss()
+                            navigateAndSelectAiMatch(result.items[0], autoLaunch = true)
+                            return
+                        }
+
+                        if (result.items.isEmpty()) {
+                            resultList.addView(TextView(ctx).apply {
+                                text = "未找到匹配的游戏，可以换个说法试试（如游戏别名或类型）。"
+                                setTextColor(Color.parseColor("#CBD5E1"))
+                                textSize = 13f
+                                setPadding(12, 18, 12, 18)
+                            })
+                            return
+                        }
+
+                        for (match in result.items) {
+                            val card = LinearLayout(ctx).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(22, 16, 22, 16)
+                                background = GradientDrawable().apply {
+                                    setColor(Color.parseColor("#1E293B"))
+                                    cornerRadius = 16f
+                                    setStroke(1, Color.parseColor("#334155"))
+                                }
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = 10 }
+                            }
+                            val infoCol = LinearLayout(ctx).apply {
+                                orientation = LinearLayout.VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            }
+                            infoCol.addView(TextView(ctx).apply {
+                                text = match.game.slot.title
+                                setTextColor(Color.WHITE)
+                                textSize = 14.5f
+                                setTypeface(null, Typeface.BOLD)
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                            })
+                            infoCol.addView(TextView(ctx).apply {
+                                val folderTag = match.game.folderTitle?.let { "📂$it · " } ?: ""
+                                text = "$folderTag${match.game.slot.platformId} · ${match.note}"
+                                setTextColor(Color.parseColor("#94A3B8"))
+                                textSize = 11.5f
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                            })
+                            val launchBtn = Button(ctx).apply {
+                                text = "▶ 启动"
+                                textSize = 11.5f
+                                setTextColor(Color.WHITE)
+                                background = GradientDrawable().apply {
+                                    setColor(Color.parseColor("#10B981"))
+                                    cornerRadius = 12f
+                                }
+                                setPadding(18, 6, 18, 6)
+                                setOnClickListener {
+                                    dialog.dismiss()
+                                    navigateAndSelectAiMatch(match, autoLaunch = true)
+                                }
+                            }
+                            card.addView(infoCol)
+                            card.addView(launchBtn)
+                            card.setOnClickListener {
+                                dialog.dismiss()
+                                navigateAndSelectAiMatch(match, autoLaunch = false)
+                            }
+                            resultList.addView(card)
+                        }
+                    }
+
+                    override fun onError(message: String) {
+                        statusTv.text = "⚠️ $message"
+                    }
+                }
+            )
+        }
+
+        for (s in samples) {
+            val chip = TextView(ctx).apply {
+                text = "“$s”"
+                setTextColor(Color.parseColor("#E0E7FF"))
+                textSize = 11.5f
+                setPadding(18, 8, 18, 8)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1E1B4B"))
+                    cornerRadius = 20f
+                    setStroke(1, Color.parseColor("#4338CA"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { rightMargin = 8 }
+                setOnClickListener {
+                    queryEdit.setText(s)
+                    runSearch(s)
+                }
+            }
+            chipRow.addView(chip)
+        }
+
+        configBtn.setOnClickListener {
+            showAiVoiceConfigDialog {
+                val (k, _, m) = resolveEffectiveDeepSeekConfig()
+                statusTv.text = if (k.isNotBlank()) "🤖 已就绪：DeepSeek ($m) 语义点播" else "⚡ 本地极速语义模式"
+            }
+        }
+
+        searchBtn.setOnClickListener {
+            runSearch(queryEdit.text.toString())
+        }
+
+        micBtn.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 9301)
+                statusTv.text = "🎤 请先允许录音权限，然后再次点击「说话」"
+                return@setOnClickListener
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                statusTv.text = "⚠️ 当前系统未内置原生语音识别服务，请直接用键盘语音输入或打字"
+                queryEdit.requestFocus()
+                return@setOnClickListener
+            }
+            if (isListening) {
+                try {
+                    speechRecognizer?.stopListening()
+                } catch (_: Throwable) {}
+                isListening = false
+                micBtn.text = "🎙️ 说话"
+                return@setOnClickListener
+            }
+
+            try {
+                speechRecognizer?.destroy()
+                val sr = SpeechRecognizer.createSpeechRecognizer(this)
+                speechRecognizer = sr
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        isListening = true
+                        micBtn.text = "⏹️ 聆听中"
+                        statusTv.text = "🎤 请说出想玩的游戏（如：打开马里奥赛车7）..."
+                    }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {
+                        isListening = false
+                        micBtn.text = "🎙️ 说话"
+                    }
+                    override fun onError(error: Int) {
+                        isListening = false
+                        micBtn.text = "🎙️ 说话"
+                        statusTv.text = "⚠️ 未听清或语音服务不可用 (code=$error)，可直接输入文字"
+                    }
+                    override fun onResults(results: Bundle?) {
+                        isListening = false
+                        micBtn.text = "🎙️ 说话"
+                        val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val spoken = list?.firstOrNull()?.trim().orEmpty()
+                        if (spoken.isNotEmpty()) {
+                            queryEdit.setText(spoken)
+                            runSearch(spoken)
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val partial = list?.firstOrNull()?.trim().orEmpty()
+                        if (partial.isNotEmpty()) {
+                            queryEdit.setText(partial)
+                        }
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                sr.startListening(intent)
+            } catch (t: Throwable) {
+                isListening = false
+                micBtn.text = "🎙️ 说话"
+                statusTv.text = "⚠️ 语音识别启动失败：${t.message ?: "未知错误"}"
+            }
+        }
+
+        dialog.show()
+    }
+
+    private fun navigateAndSelectAiMatch(match: AiGameVoiceSearchManager.MatchedGameItem, autoLaunch: Boolean) {
+        val target = match.game
+        val folderId = target.folderId
+        if (!folderId.isNullOrBlank()) {
+            val folderSlot = rootSlots.firstOrNull { it.id == folderId && it.type == PlatformType.FOLDER }
+            currentOpenedFolder = folderSlot
+        } else {
+            currentOpenedFolder = null
+        }
+        lowerScreenView.isSettingsPanelOpen = false
+        syncViewsWithState()
+
+        val idx = lowerScreenView.slots.indexOfFirst { it.id == target.slot.id }
+        if (idx >= 0) {
+            lowerScreenView.selectedIndex = idx
+            lowerScreenView.invalidate()
+            onSlotSelected(lowerScreenView.slots[idx], idx)
+            Toast.makeText(
+                this,
+                if (autoLaunch) "🚀 AI 正在启动：${target.slot.title}" else "🎯 AI 已定位：${target.slot.title}",
+                Toast.LENGTH_SHORT
+            ).show()
+            if (autoLaunch) {
+                onSlotOpenRequested(lowerScreenView.slots[idx], idx)
+            }
+        } else {
+            Toast.makeText(this, "已匹配：${target.slot.title}（请在当前分类中查看）", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onCycleUpperDisplayModeRequested() {
@@ -4739,6 +5182,12 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 9301) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "🎤 录音权限已开启，请点击「说话」开始语音点播", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         if (hasStoragePermission()) {
             hasAutoScannedOnResume = true
             triggerBackgroundRomScan(showToastOnCompletion = false)

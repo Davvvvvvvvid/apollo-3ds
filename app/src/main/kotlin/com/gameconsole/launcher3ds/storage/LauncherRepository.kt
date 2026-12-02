@@ -531,6 +531,9 @@ class LauncherRepository(private val context: Context) {
         private const val KEY_UPPER_DISPLAY_MODE = "upper_display_mode_v3"
         private const val KEY_UPPER_DISPLAY_MODE_3DS = "upper_display_mode_3ds_v1"
         private const val KEY_CGFX_RENDER_ENGINE = "cgfx_render_engine_v1"
+        private const val KEY_AI_DEEPSEEK_API_KEY = "ai_deepseek_api_key_v1"
+        private const val KEY_AI_DEEPSEEK_BASE_URL = "ai_deepseek_base_url_v1"
+        private const val KEY_AI_DEEPSEEK_MODEL = "ai_deepseek_model_v1"
         private const val KEY_SHOW_UPPER_BOXART = "show_upper_boxart_v1"
         private const val KEY_SHOW_UPPER_LOGO = "show_upper_logo_v2"
         private const val KEY_ENABLED_PLATFORMS = "enabled_platforms_v1"
@@ -1457,6 +1460,18 @@ class LauncherRepository(private val context: Context) {
         set(engine) {
             prefs.edit().putInt(KEY_CGFX_RENDER_ENGINE, engine.engineId).apply()
         }
+
+    var aiDeepSeekApiKey: String
+        get() = prefs.getString(KEY_AI_DEEPSEEK_API_KEY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_AI_DEEPSEEK_API_KEY, value.trim()).apply()
+
+    var aiDeepSeekBaseUrl: String
+        get() = (prefs.getString(KEY_AI_DEEPSEEK_BASE_URL, "https://api.deepseek.com/v1") ?: "https://api.deepseek.com/v1").ifBlank { "https://api.deepseek.com/v1" }
+        set(value) = prefs.edit().putString(KEY_AI_DEEPSEEK_BASE_URL, value.trim().ifBlank { "https://api.deepseek.com/v1" }).apply()
+
+    var aiDeepSeekModel: String
+        get() = (prefs.getString(KEY_AI_DEEPSEEK_MODEL, "deepseek-chat") ?: "deepseek-chat").ifBlank { "deepseek-chat" }
+        set(value) = prefs.edit().putString(KEY_AI_DEEPSEEK_MODEL, value.trim().ifBlank { "deepseek-chat" }).apply()
 
     fun cycleNextCgfxRenderEngine(): CgfxRenderEngine {
         val all = CgfxRenderEngine.entries
