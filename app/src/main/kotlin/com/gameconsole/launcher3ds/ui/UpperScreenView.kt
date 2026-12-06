@@ -934,8 +934,8 @@ class UpperScreenView @JvmOverloads constructor(
             return
         }
         val item = selectedSlot
-        if (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS || (item != null && is3dsSlot(item))) {
-            // 3DS 原系统模式与 3DS ROM：严禁播放视频（若无法提取 3D CGFX 动画则居中显示游戏大 Logo）
+        if (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS) {
+            // 3DS 原系统模式：严禁播放视频（优先显示 3D CGFX 动画，无法提取时居中显示游戏大 Logo）
             stopAndReleaseVideoPlayer()
             videoTextureView.alpha = 0f
             videoTextureView.translationX = -9999f
