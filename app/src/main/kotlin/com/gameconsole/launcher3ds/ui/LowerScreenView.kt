@@ -81,6 +81,7 @@ class LowerScreenView @JvmOverloads constructor(
         fun onCycleUpperDisplayModeRequested()
         fun onCycleUpperDisplayMode3dsRequested()
         fun onCycleCgfxRenderEngineRequested()
+        fun onAdjustVideoHeroTiltRequested()
         fun onAiVoiceSearchRequested()
         fun onPlatformToggled(platformId: String)
         fun onPresetOnly3dsRequested()
@@ -215,6 +216,12 @@ class LowerScreenView @JvmOverloads constructor(
     var cgfxRenderEngine: CgfxRenderEngine = CgfxRenderEngine.WASM_THREE
         set(value) {
             field = value
+            invalidate()
+        }
+
+    var videoHeroTiltAngle: Int = 16
+        set(value) {
+            field = value.coerceIn(0, 35)
             invalidate()
         }
 
@@ -2894,7 +2901,7 @@ class LowerScreenView @JvmOverloads constructor(
                 val cardH = (contentH - gapY * (rows - 1)) / rows
                 val themes = ThemeCatalog.ALL_THEMES
 
-                for (idx in 0 until 10) {
+                for (idx in 0 until 11) {
                     val col = idx % cols
                     val row = idx / cols
                     val cl = contentLeft + col * (cardW + gapX)
@@ -2981,7 +2988,7 @@ class LowerScreenView @JvmOverloads constructor(
                         textPaint.textSize = (cardH * 0.135f).coerceIn(10f, 14f)
                         val subText = if (isMuted) "点击恢复音量 (100%)" else "点击调节 (100/75/50/静音)"
                         canvas.drawText(subText, cr.centerX(), cr.centerY() + cardH * 0.24f, textPaint)
-                    } else {
+                    } else if (idx == 9) {
                         // 卡片 9：3DS 3D 横幅渲染方案（SPICA / HOME 复刻 / WASM+Three / 3D微摆展台 / 经典兼容）
                         val isPrimaryEngine = (cgfxRenderEngine != CgfxRenderEngine.LEGACY)
                         val accent = when (cgfxRenderEngine) {
@@ -2999,6 +3006,19 @@ class LowerScreenView @JvmOverloads constructor(
                         textPaint.color = currentTheme.textSecondaryColor
                         textPaint.textSize = (cardH * 0.135f).coerceIn(10f, 14f)
                         canvas.drawText("点击切换 3DS 渲染方案", cr.centerX(), cr.centerY() + cardH * 0.24f, textPaint)
+                    } else {
+                        // 卡片 10：上屏视频 3D 内倾角度调节 (0° ~ -35°)
+                        val accent = Color.parseColor("#06B6D4")
+                        val isTilted = videoHeroTiltAngle > 0
+                        draw3dsSculptedDockButton(canvas, cr, 16f, isPrimary = isFocused || isTilted, accentOverride = accent)
+                        textPaint.color = accent
+                        textPaint.textSize = (cardH * 0.21f).coerceIn(13f, 22f)
+                        textPaint.textAlign = Paint.Align.CENTER
+                        val label = if (videoHeroTiltAngle == 0) "纯平 0°" else "-${videoHeroTiltAngle}°"
+                        canvas.drawText("📐 3D 倾角: $label", cr.centerX(), cr.centerY() - cardH * 0.08f, textPaint)
+                        textPaint.color = currentTheme.textSecondaryColor
+                        textPaint.textSize = (cardH * 0.135f).coerceIn(10f, 14f)
+                        canvas.drawText("点击滑块调节视频内倾力度", cr.centerX(), cr.centerY() + cardH * 0.24f, textPaint)
                     }
 
                     if (isFocused) {
@@ -3576,6 +3596,7 @@ class LowerScreenView @JvmOverloads constructor(
                     idx == 7 -> listener?.onCycleUpperDisplayModeRequested()
                     idx == 8 -> listener?.onQuickToggleSfxRequested()
                     idx == 9 -> listener?.onCycleCgfxRenderEngineRequested()
+                    idx == 10 -> listener?.onAdjustVideoHeroTiltRequested()
                 }
             }
             2 -> {
@@ -6683,7 +6704,7 @@ class LowerScreenView @JvmOverloads constructor(
                 3 -> 2 to 3 // 6 游戏库管理
                 else -> 4 to 2
             }
-            val total = if (settingsTabIndex == 1) 10 else cols * rows
+            val total = if (settingsTabIndex == 1) 11 else cols * rows
             val curCol = (settingsCardCursorIndex % cols).coerceIn(0, cols - 1)
             val curRow = (settingsCardCursorIndex / cols).coerceIn(0, rows - 1)
             val newCol = (curCol + dxCols).coerceIn(0, cols - 1)

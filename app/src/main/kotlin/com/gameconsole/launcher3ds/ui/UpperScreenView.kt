@@ -492,14 +492,22 @@ class UpperScreenView @JvmOverloads constructor(
     private val heroTiltCamera = android.graphics.Camera()
     private val heroTiltMatrix = Matrix()
 
+    var videoHeroTiltDeg: Float = -16f
+        set(value) {
+            if (field != value) {
+                field = value.coerceIn(-35f, 0f)
+                invalidate()
+            }
+        }
+
     private fun getHeroVideoTiltDeg(): Float {
-        return if (upperDisplayMode == UpperDisplayMode.LOGO_HERO && !isVideoFullscreen) -8.5f else 0f
+        return if (upperDisplayMode == UpperDisplayMode.LOGO_HERO && !isVideoFullscreen) videoHeroTiltDeg else 0f
     }
 
     private fun buildHeroTiltMatrix(centerX: Float, centerY: Float, deg: Float): Matrix {
         heroTiltMatrix.reset()
         if (deg == 0f) return heroTiltMatrix
-        val camDistPx = 12000f * resources.displayMetrics.density
+        val camDistPx = 4200f * resources.displayMetrics.density
         heroTiltCamera.save()
         heroTiltCamera.setLocation(0f, 0f, -camDistPx / 72f)
         heroTiltCamera.rotateY(deg)
@@ -2481,7 +2489,7 @@ class UpperScreenView @JvmOverloads constructor(
                 val baseW = (videoTextureView.width).coerceAtLeast(1).toFloat()
                 val baseH = (videoTextureView.height).coerceAtLeast(1).toFloat()
                 val heroTiltDeg = getHeroVideoTiltDeg()
-                videoTextureView.cameraDistance = 12000f * resources.displayMetrics.density
+                videoTextureView.cameraDistance = 4200f * resources.displayMetrics.density
                 videoTextureView.pivotX = baseW * 0.5f
                 videoTextureView.pivotY = baseH * 0.5f
                 videoTextureView.translationX = currentScreenAbsRect.centerX() - baseW * 0.5f
@@ -3024,24 +3032,25 @@ class UpperScreenView @JvmOverloads constructor(
         val centerX = w * 0.5f
 
         // 彻底移除底板背景色、胶囊主体、流光翼带与描边，让文字纯粹自然地与上屏背景融为一体
-        val isHeroOrPure3ds = (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS || upperDisplayMode == UpperDisplayMode.LOGO_HERO)
-        val baseTitleSize = if (isHeroOrPure3ds) {
-            (h * 0.054f).coerceIn(22f, 33f)
-        } else {
-            (h * 0.062f).coerceIn(26f, 38f)
+        val isPure3ds = (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS)
+        val isHeroMode = (upperDisplayMode == UpperDisplayMode.LOGO_HERO)
+        val baseTitleSize = when {
+            isPure3ds -> (h * 0.048f).coerceIn(20f, 30f)
+            isHeroMode -> (h * 0.050f).coerceIn(20f, 31f)
+            else -> (h * 0.060f).coerceIn(24f, 36f)
         }
-        textPaint.typeface = boldTypeface
+        textPaint.typeface = if (isPure3ds) apolloMediumTypeface else boldTypeface
         textPaint.isFakeBoldText = false
         textPaint.textSize = baseTitleSize
         textPaint.textAlign = Paint.Align.CENTER
 
         val maxTextW = w * 0.86f
         val cleanTitle = ellipsize(title, textPaint, maxTextW)
-        val displayTitle = if (isHeroOrPure3ds) "◆  $cleanTitle  ◆" else cleanTitle
-        val titleY = if (upperDisplayMode == UpperDisplayMode.LOGO_HERO) {
-            (stageBottomY + h * 0.072f).coerceAtMost(h - baseTitleSize * 0.85f)
-        } else {
-            (stageBottomY + h * 0.055f).coerceAtMost(h - baseTitleSize * 1.1f)
+        val displayTitle = if (isPure3ds || isHeroMode) "◆  $cleanTitle  ◆" else cleanTitle
+        val titleY = when {
+            isHeroMode -> (stageBottomY + (h - stageBottomY) * 0.58f).coerceAtMost(h - baseTitleSize * 0.72f)
+            isPure3ds -> (h - baseTitleSize * 0.85f).coerceAtLeast(stageBottomY + h * 0.045f)
+            else -> (stageBottomY + h * 0.055f).coerceAtMost(h - baseTitleSize * 1.1f)
         }
 
         val isDarkTheme = isColorDark(currentTheme.upperSkyBottom)

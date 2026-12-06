@@ -691,6 +691,7 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
         upperScreenView.cgfxRenderEngine = repo.cgfxRenderEngine
         upperScreenView.upperDisplayModeOther = activeOtherMode
         upperScreenView.isVideoPreviewEnabled = repo.isVideoPreviewEnabled
+        upperScreenView.videoHeroTiltDeg = -repo.videoHeroTiltAngle.toFloat()
         lowerScreenView.currentTheme = theme
         lowerScreenView.currentVideoFilter = filter
         lowerScreenView.gameDescriptionResolver = { slot -> repo.resolveGameDescription(slot) }
@@ -698,6 +699,7 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
         lowerScreenView.hasPegasusMetadataProvider = { platformId -> repo.hasPegasusMetadata(platformId) }
         lowerScreenView.upperDisplayMode3ds = active3dsMode
         lowerScreenView.cgfxRenderEngine = repo.cgfxRenderEngine
+        lowerScreenView.videoHeroTiltAngle = repo.videoHeroTiltAngle
         lowerScreenView.upperDisplayMode = activeOtherMode
         lowerScreenView.showUpperBoxart = repo.showUpperBoxart
         lowerScreenView.showUpperLogo = repo.showUpperLogo
@@ -1760,6 +1762,69 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
         syncViewsWithState()
     }
 
+    override fun onAdjustVideoHeroTiltRequested() {
+        SoundEffectEngine.playSelectApplet()
+        val ctx = dialogContext()
+        val originalAngle = repo.videoHeroTiltAngle
+        var tempAngle = originalAngle
+
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(44, 28, 44, 16)
+        }
+        val labelTv = TextView(ctx).apply {
+            text = if (tempAngle == 0) "当前倾角：纯平 0°（无透视）" else "当前左侧内倾角度：-${tempAngle}°"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, 0, 0, 18)
+        }
+        val seekBar = android.widget.SeekBar(ctx).apply {
+            max = 35
+            progress = tempAngle
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    tempAngle = progress.coerceIn(0, 35)
+                    labelTv.text = if (tempAngle == 0) "当前倾角：纯平 0°（无透视）" else "当前左侧内倾角度：-${tempAngle}°"
+                    // 实时预览上屏倾斜力度
+                    upperScreenView.videoHeroTiltDeg = -tempAngle.toFloat()
+                    lowerScreenView.videoHeroTiltAngle = tempAngle
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            })
+        }
+        val hintTv = TextView(ctx).apply {
+            text = "拖动滑块可实时观察上屏视频 3D 倾斜效果（建议 14° ~ 22°）"
+            textSize = 12f
+            setTextColor(Color.parseColor("#64748B"))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, 14, 0, 0)
+        }
+        container.addView(labelTv)
+        container.addView(seekBar)
+        container.addView(hintTv)
+
+        AlertDialog.Builder(ctx)
+            .setTitle("📐 调节上屏视频 3D 内倾力度")
+            .setView(container)
+            .setPositiveButton("保存") { _, _ ->
+                repo.videoHeroTiltAngle = tempAngle
+                syncViewsWithState()
+                Toast.makeText(ctx, "📐 已保存视频 3D 倾角：-${tempAngle}°", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("恢复默认 (-16°)") { _, _ ->
+                repo.videoHeroTiltAngle = 16
+                syncViewsWithState()
+                Toast.makeText(ctx, "📐 已恢复默认 3D 倾角：-16°", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消") { _, _ ->
+                upperScreenView.videoHeroTiltDeg = -originalAngle.toFloat()
+                lowerScreenView.videoHeroTiltAngle = originalAngle
+            }
+            .show()
+    }
+
     override fun onAiVoiceSearchRequested() {
         SoundEffectEngine.playSelectApplet()
         showAiVoiceSearchDialog()
@@ -1770,13 +1835,13 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
         val baseUrl = repo.aiDeepSeekBaseUrl
         val model = repo.aiDeepSeekModel
         if (apiKey.isBlank()) {
-            val cRepo = com.gameconsole.launcher3ds.companion.repository.CompanionProfileRepository(this)
-            val allGames = AiGameVoiceSearchManager.collectPlayableGames(rootSlots, folderItems)
-            for (g in allGames) {
-                val p = cRepo.getProfileForGame(g.slot)
+            // 仅轻量检查当前选中游戏的伴侣配置，严禁在主线程遍历全库触发磁盘扫描
+            val curSlot = upperScreenView.selectedSlot
+            if (curSlot != null) {
+                val cRepo = com.gameconsole.launcher3ds.companion.repository.CompanionProfileRepository(this)
+                val p = cRepo.getProfileForGame(curSlot)
                 if (p.aiChat.apiKey.isNotBlank()) {
                     apiKey = p.aiChat.apiKey.trim()
-                    break
                 }
             }
         }

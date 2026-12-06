@@ -534,6 +534,7 @@ class LauncherRepository(private val context: Context) {
         private const val KEY_AI_DEEPSEEK_API_KEY = "ai_deepseek_api_key_v1"
         private const val KEY_AI_DEEPSEEK_BASE_URL = "ai_deepseek_base_url_v1"
         private const val KEY_AI_DEEPSEEK_MODEL = "ai_deepseek_model_v1"
+        private const val KEY_VIDEO_HERO_TILT_ANGLE = "video_hero_tilt_angle_v1"
         private const val KEY_SHOW_UPPER_BOXART = "show_upper_boxart_v1"
         private const val KEY_SHOW_UPPER_LOGO = "show_upper_logo_v2"
         private const val KEY_ENABLED_PLATFORMS = "enabled_platforms_v1"
@@ -1472,6 +1473,10 @@ class LauncherRepository(private val context: Context) {
     var aiDeepSeekModel: String
         get() = (prefs.getString(KEY_AI_DEEPSEEK_MODEL, "deepseek-chat") ?: "deepseek-chat").ifBlank { "deepseek-chat" }
         set(value) = prefs.edit().putString(KEY_AI_DEEPSEEK_MODEL, value.trim().ifBlank { "deepseek-chat" }).apply()
+
+    var videoHeroTiltAngle: Int
+        get() = prefs.getInt(KEY_VIDEO_HERO_TILT_ANGLE, 16).coerceIn(0, 35)
+        set(value) = prefs.edit().putInt(KEY_VIDEO_HERO_TILT_ANGLE, value.coerceIn(0, 35)).apply()
 
     fun cycleNextCgfxRenderEngine(): CgfxRenderEngine {
         val all = CgfxRenderEngine.entries
