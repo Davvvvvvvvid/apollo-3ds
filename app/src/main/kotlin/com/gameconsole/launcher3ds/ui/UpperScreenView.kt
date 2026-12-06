@@ -489,6 +489,26 @@ class UpperScreenView @JvmOverloads constructor(
     private val clipPath = Path()
     private val bubblePath = Path()
     private val rect = RectF()
+    private val heroTiltCamera = android.graphics.Camera()
+    private val heroTiltMatrix = Matrix()
+
+    private fun getHeroVideoTiltDeg(): Float {
+        return if (upperDisplayMode == UpperDisplayMode.LOGO_HERO && !isVideoFullscreen) -8.5f else 0f
+    }
+
+    private fun buildHeroTiltMatrix(centerX: Float, centerY: Float, deg: Float): Matrix {
+        heroTiltMatrix.reset()
+        if (deg == 0f) return heroTiltMatrix
+        val camDistPx = 12000f * resources.displayMetrics.density
+        heroTiltCamera.save()
+        heroTiltCamera.setLocation(0f, 0f, -camDistPx / 72f)
+        heroTiltCamera.rotateY(deg)
+        heroTiltCamera.getMatrix(heroTiltMatrix)
+        heroTiltCamera.restore()
+        heroTiltMatrix.preTranslate(-centerX, -centerY)
+        heroTiltMatrix.postTranslate(centerX, centerY)
+        return heroTiltMatrix
+    }
     private val dateFormat = SimpleDateFormat("MM/dd (E) HH:mm", Locale.CHINA)
 
     init {
@@ -1226,9 +1246,13 @@ class UpperScreenView @JvmOverloads constructor(
         if (isStageApplet(activeApplet) && item != null && item.type != PlatformType.EMPTY && !currentScreenAbsRect.isEmpty) {
             val isCgfxVisible = isCgfxBannerActive && !isVideoFrameReady &&
                 (cgfxBannerView.visibility == View.VISIBLE || cgfxWebBannerView.visibility == View.VISIBLE)
+            val heroTiltDeg = if (isCgfxVisible) 0f else getHeroVideoTiltDeg()
             // 1) 视频屏实时画面滤镜叠加层（扫描线 / 3DS 液晶点阵 / 复古色调暗角等）+ 顶部镜面玻璃光泽（原机悬浮3D横幅不画电视反光框）
             if (!isCgfxVisible) {
                 canvas.save()
+                if (heroTiltDeg != 0f) {
+                    canvas.concat(buildHeroTiltMatrix(currentScreenAbsRect.centerX(), currentScreenAbsRect.centerY(), heroTiltDeg))
+                }
                 clipPath.reset()
                 clipPath.addRoundRect(currentScreenAbsRect, 13f, 13f, Path.Direction.CW)
                 canvas.clipPath(clipPath)
@@ -1259,10 +1283,14 @@ class UpperScreenView @JvmOverloads constructor(
             val isShowingBanner = isShowingCgfx || (item.bannerAnimationPath.isNotBlank() && (!isPreviewVideoPlaying || item.videoPath.isBlank()))
             val shouldDrawBadge = !isPure3dsMode && !isShowingBanner && !isShowingCgfx && ((isVideoFrameReady && videoTextureView.alpha > 0.5f) || videoFilter != VideoFilterType.NONE)
             if (shouldDrawBadge) {
+                canvas.save()
+                if (heroTiltDeg != 0f) {
+                    canvas.concat(buildHeroTiltMatrix(currentScreenAbsRect.centerX(), currentScreenAbsRect.centerY(), heroTiltDeg))
+                }
                 val baseTag = when {
                     isVideoFullscreen && isVideoAudioEnabled -> "🔊 全屏原声"
                     isVideoFullscreen -> "⛶ 等比全屏"
-                    isVideoAudioEnabled -> "🔊 视频原声中"
+                    isVideoAudioEnabled -> "🔊 视频原声"
                     else -> "▶ 实机视频"
                 }
                 val tagText = if (videoFilter == VideoFilterType.NONE) {
@@ -1270,20 +1298,20 @@ class UpperScreenView @JvmOverloads constructor(
                 } else {
                     "$baseTag · ${videoFilter.displayName}"
                 }
-                statusTextPaint.textSize = (currentScreenAbsRect.height() * 0.045f).coerceIn(11f, 16f)
-                val tw = statusTextPaint.measureText(tagText) + 20f
-                val th = statusTextPaint.textSize * 1.55f
+                statusTextPaint.textSize = (currentScreenAbsRect.height() * 0.036f).coerceIn(10f, 13.5f)
+                val tw = statusTextPaint.measureText(tagText) + 16f
+                val th = statusTextPaint.textSize * 1.50f
                 val tagRect = RectF(
-                    currentScreenAbsRect.right - tw - 12f,
-                    currentScreenAbsRect.top + 12f,
-                    currentScreenAbsRect.right - 12f,
-                    currentScreenAbsRect.top + 12f + th
+                    currentScreenAbsRect.right - tw - 10f,
+                    currentScreenAbsRect.top + 10f,
+                    currentScreenAbsRect.right - 10f,
+                    currentScreenAbsRect.top + 10f + th
                 )
                 paint.style = Paint.Style.FILL
                 paint.color = when {
-                    isVideoAudioEnabled -> Color.argb(210, 230, 0, 18)
-                    videoFilter != VideoFilterType.NONE -> Color.argb(195, Color.red(videoFilter.accentColor), Color.green(videoFilter.accentColor), Color.blue(videoFilter.accentColor))
-                    else -> Color.argb(145, 12, 20, 32)
+                    isVideoAudioEnabled -> Color.argb(175, 225, 29, 72)
+                    videoFilter != VideoFilterType.NONE -> Color.argb(175, Color.red(videoFilter.accentColor), Color.green(videoFilter.accentColor), Color.blue(videoFilter.accentColor))
+                    else -> Color.argb(135, 12, 20, 32)
                 }
                 canvas.drawRoundRect(tagRect, th / 2f, th / 2f, paint)
                 statusTextPaint.color = Color.WHITE
@@ -1294,6 +1322,7 @@ class UpperScreenView @JvmOverloads constructor(
                     tagRect.centerY() - (statusTextPaint.descent() + statusTextPaint.ascent()) / 2f,
                     statusTextPaint
                 )
+                canvas.restore()
             }
 
             if (!isPure3dsMode && isVideoFullscreen) {
@@ -2451,12 +2480,15 @@ class UpperScreenView @JvmOverloads constructor(
                 upperDisplayMode != UpperDisplayMode.LOGO_ONLY && upperDisplayMode != UpperDisplayMode.LOGO_TITLE) {
                 val baseW = (videoTextureView.width).coerceAtLeast(1).toFloat()
                 val baseH = (videoTextureView.height).coerceAtLeast(1).toFloat()
-                videoTextureView.pivotX = 0f
-                videoTextureView.pivotY = 0f
-                videoTextureView.translationX = currentScreenAbsRect.left
-                videoTextureView.translationY = currentScreenAbsRect.top
+                val heroTiltDeg = getHeroVideoTiltDeg()
+                videoTextureView.cameraDistance = 12000f * resources.displayMetrics.density
+                videoTextureView.pivotX = baseW * 0.5f
+                videoTextureView.pivotY = baseH * 0.5f
+                videoTextureView.translationX = currentScreenAbsRect.centerX() - baseW * 0.5f
+                videoTextureView.translationY = currentScreenAbsRect.centerY() - baseH * 0.5f
                 videoTextureView.scaleX = currentScreenAbsRect.width() / baseW
                 videoTextureView.scaleY = currentScreenAbsRect.height() / baseH
+                videoTextureView.rotationY = heroTiltDeg
                 videoTextureView.alpha = 1f
                 applyVideoTransformIfNeeded()
             } else {
@@ -2710,22 +2742,27 @@ class UpperScreenView @JvmOverloads constructor(
                     !isVideoFrameReady && hasCgfx3d
 
             if (!isPure3dsFloatingCgfx) {
-                val bezelPad = 7f
+                canvas.save()
+                val heroTiltDeg = getHeroVideoTiltDeg()
+                if (heroTiltDeg != 0f) {
+                    canvas.concat(buildHeroTiltMatrix(screenRect.centerX(), screenRect.centerY(), heroTiltDeg))
+                }
+                val bezelPad = 4.5f
                 val outerScreen = RectF(
                     screenRect.left - bezelPad,
                     screenRect.top - bezelPad,
                     screenRect.right + bezelPad,
                     screenRect.bottom + bezelPad
                 )
-                paint.color = Color.argb(85, 12, 20, 32)
+                paint.color = Color.argb(70, 12, 20, 32)
                 canvas.drawRoundRect(
-                    RectF(outerScreen.left + 4f, outerScreen.top + 8f, outerScreen.right + 4f, outerScreen.bottom + 8f),
-                    22f,
-                    22f,
+                    RectF(outerScreen.left + 6f, outerScreen.top + 8f, outerScreen.right + 2f, outerScreen.bottom + 8f),
+                    20f,
+                    20f,
                     paint
                 )
-                paint.color = Color.WHITE
-                canvas.drawRoundRect(outerScreen, 20f, 20f, paint)
+                paint.color = Color.argb(245, 255, 255, 255)
+                canvas.drawRoundRect(outerScreen, 18f, 18f, paint)
 
                 canvas.save()
                 clipPath.reset()
@@ -2802,6 +2839,7 @@ class UpperScreenView @JvmOverloads constructor(
                 )
                 canvas.drawRect(screenRect.left, screenRect.top, screenRect.right, screenRect.top + screenH * 0.25f, paint)
                 paint.shader = null
+                canvas.restore()
                 canvas.restore()
             }
 
@@ -2986,29 +3024,46 @@ class UpperScreenView @JvmOverloads constructor(
         val centerX = w * 0.5f
 
         // 彻底移除底板背景色、胶囊主体、流光翼带与描边，让文字纯粹自然地与上屏背景融为一体
-        val baseTitleSize = (h * 0.078f).coerceIn(32f, 48f)
-        textPaint.typeface = apolloMediumTypeface
+        val isHeroOrPure3ds = (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS || upperDisplayMode == UpperDisplayMode.LOGO_HERO)
+        val baseTitleSize = if (isHeroOrPure3ds) {
+            (h * 0.054f).coerceIn(22f, 33f)
+        } else {
+            (h * 0.062f).coerceIn(26f, 38f)
+        }
+        textPaint.typeface = boldTypeface
         textPaint.isFakeBoldText = false
         textPaint.textSize = baseTitleSize
         textPaint.textAlign = Paint.Align.CENTER
 
-        val maxTextW = w * 0.88f
+        val maxTextW = w * 0.86f
         val cleanTitle = ellipsize(title, textPaint, maxTextW)
-        val titleY = (stageBottomY + h * 0.055f).coerceAtMost(h - baseTitleSize * 1.1f)
+        val displayTitle = if (isHeroOrPure3ds) "◆  $cleanTitle  ◆" else cleanTitle
+        val titleY = if (upperDisplayMode == UpperDisplayMode.LOGO_HERO) {
+            (stageBottomY + h * 0.072f).coerceAtMost(h - baseTitleSize * 0.85f)
+        } else {
+            (stageBottomY + h * 0.055f).coerceAtMost(h - baseTitleSize * 1.1f)
+        }
 
         val isDarkTheme = isColorDark(currentTheme.upperSkyBottom)
 
-        // 1) 柔和细腻的深邃立体阴影 (让文字立体悬浮，且无论在任何浅色或深色背景下均清晰醒目)
-        textPaint.color = Color.argb(150, 0, 0, 0)
-        canvas.drawText(cleanTitle, centerX + 1.8f, titleY + 2.5f, textPaint)
+        // 1) 柔和细腻的立体阴影 / 浅主题亮边，保证质感通透不发闷
+        if (isDarkTheme) {
+            textPaint.color = Color.argb(155, 0, 0, 0)
+            canvas.drawText(displayTitle, centerX + 1.5f, titleY + 2.2f, textPaint)
+            textPaint.color = Color.WHITE
+            canvas.drawText(displayTitle, centerX, titleY, textPaint)
+        } else {
+            textPaint.color = Color.argb(130, 255, 255, 255)
+            canvas.drawText(displayTitle, centerX, titleY + 1.6f, textPaint)
+            textPaint.color = Color.parseColor("#1E293B")
+            canvas.drawText(displayTitle, centerX, titleY, textPaint)
+        }
 
-        // 2) 悬浮主标题正文字色
-        textPaint.color = if (isDarkTheme) Color.WHITE else Color.parseColor("#1E293B")
-        canvas.drawText(cleanTitle, centerX, titleY, textPaint)
-
-        // 3) 若有副标题，以柔和次要字色悬浮在下方（3DS原系统模式只显示纯标题，不显示副标题，给动画留更大空间）
-        val isPure3dsMode = (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS) || isCgfxBannerActive
-        if (!isPure3dsMode && subtitle.isNotBlank()) {
+        // 3) 若有副标题，以柔和次要字色悬浮在下方（3DS原系统模式与LOGO+视频模式隐藏长副标题，留出呼吸空间）
+        val hideSubtitle = (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS ||
+            upperDisplayMode == UpperDisplayMode.LOGO_HERO ||
+            isCgfxBannerActive)
+        if (!hideSubtitle && subtitle.isNotBlank()) {
             val subFontSize = (baseTitleSize * 0.44f).coerceIn(14f, 20f)
             textPaint.typeface = apolloRegularTypeface
             textPaint.textSize = subFontSize
