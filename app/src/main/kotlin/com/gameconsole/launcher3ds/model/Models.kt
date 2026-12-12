@@ -264,7 +264,7 @@ data class PlatformDefinition(
 
 object PlatformCatalog {
     val ALL_PLATFORMS = listOf(
-        PlatformDefinition("3DS", "Nintendo 3DS (3DS/CCI/CIA)", "3DS", "#E60012", "org.citra.emu", isDefaultEnabled = true),
+        PlatformDefinition("3DS", "Nintendo 3DS (3DS/CCI/CIA)", "3DS", "#E60012", "io.github.rfandango.azahar", isDefaultEnabled = true),
         PlatformDefinition("NDS", "Nintendo DS (NDS)", "NDS", "#2B343D", "com.dsemu.drastic", isDefaultEnabled = false),
         PlatformDefinition("GBA", "Game Boy Advance (GBA)", "GBA", "#8B5CF6", "com.retroarch.aarch64", isDefaultEnabled = false),
         PlatformDefinition("GBC", "Game Boy Color (GBC)", "GBC", "#06B6D4", "com.retroarch.aarch64", isDefaultEnabled = false),

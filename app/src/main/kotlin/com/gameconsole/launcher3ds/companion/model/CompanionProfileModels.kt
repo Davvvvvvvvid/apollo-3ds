@@ -86,7 +86,7 @@ data class AiChatConfig(
     var systemPrompt: String = "",
     var apiKey: String = "",
     var baseUrl: String = "https://api.deepseek.com/v1",
-    var modelName: String = "deepseek-chat", // 兼容 DeepSeek v3 / v4.1 / Flash
+    var modelName: String = "deepseek-v4.1-flash", // 兼容 DeepSeek v3 / v4.1 / Flash
     var temperature: Float = 0.6f
 )
 

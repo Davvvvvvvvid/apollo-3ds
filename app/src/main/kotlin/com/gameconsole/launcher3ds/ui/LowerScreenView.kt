@@ -83,6 +83,11 @@ class LowerScreenView @JvmOverloads constructor(
         fun onCycleCgfxRenderEngineRequested()
         fun onAdjustVideoHeroTiltRequested()
         fun onAiVoiceSearchRequested()
+        fun onAiVoiceToggleListenRequested()
+        fun onAiVoiceInputTextRequested(currentText: String)
+        fun onAiVoiceExecuteSearchRequested(query: String)
+        fun onAiVoiceOpenConfigRequested()
+        fun onAiVoiceResultSelected(item: com.gameconsole.launcher3ds.ai.AiGameVoiceSearchManager.MatchedGameItem, autoLaunch: Boolean)
         fun onPlatformToggled(platformId: String)
         fun onPresetOnly3dsRequested()
         fun onPresetHandheldsRequested()
@@ -589,6 +594,19 @@ class LowerScreenView @JvmOverloads constructor(
 
     var isGameDescriptionOpen: Boolean = false
         private set
+    var isAiVoicePanelOpen: Boolean = false
+    var aiVoiceQuery: String = ""
+    var aiVoiceStatusText: String = "🤖 已就绪：DeepSeek v4.1 Flash"
+    var aiVoiceIsListening: Boolean = false
+    var aiVoiceResults: List<com.gameconsole.launcher3ds.ai.AiGameVoiceSearchManager.MatchedGameItem> = emptyList()
+
+    private val aiPanelCloseBtnRect = RectF()
+    private val aiPanelConfigBtnRect = RectF()
+    private val aiPanelQueryRect = RectF()
+    private val aiPanelMicBtnRect = RectF()
+    private val aiPanelSearchBtnRect = RectF()
+    private val aiPanelChipRects = mutableListOf<Pair<RectF, String>>()
+    private val aiPanelResultRects = mutableListOf<Triple<RectF, RectF, com.gameconsole.launcher3ds.ai.AiGameVoiceSearchManager.MatchedGameItem>>()
     var gameDescriptionResolver: ((GridSlotItem?) -> String)? = null
 
     private var descScrollY = 0f
@@ -1047,6 +1065,9 @@ class LowerScreenView @JvmOverloads constructor(
 
         if (isAllAppsDrawerOpen) {
             drawAllAppsDrawerPanel(canvas, w, h)
+        } else if (isAiVoicePanelOpen) {
+            // 原版 3DS 主题配色风格的下屏内嵌「AI 语音点播 & 语义找游戏」面板（不漂浮，随当前主题实时变化）
+            drawAiVoicePanel(canvas, w, h, gridTop, gridBottom, bottomBarH)
         } else if (isSettingsPanelOpen) {
             // 原版 3DS 风格的下屏内嵌「视频滤镜与系统设置」面板（开启时上屏视频继续实时播放预览！）
             drawAuthentic3dsSettingsPanel(canvas, w, h, gridTop, gridBottom, bottomBarH)
@@ -3358,6 +3379,10 @@ class LowerScreenView @JvmOverloads constructor(
             closeAllAppsDrawer()
             return true
         }
+        if (isAiVoicePanelOpen) {
+            closeAiVoicePanel()
+            return true
+        }
         if (isGameDescriptionOpen) {
             closeGameDescription()
             return true
@@ -3401,6 +3426,9 @@ class LowerScreenView @JvmOverloads constructor(
     fun openSettingsPanel(initialTab: Int = 0) {
         if (isAllAppsDrawerOpen) {
             isAllAppsDrawerOpen = false
+        }
+        if (isAiVoicePanelOpen) {
+            isAiVoicePanelOpen = false
         }
         if (isGameDescriptionOpen) {
             isGameDescriptionOpen = false
@@ -6231,7 +6259,14 @@ class LowerScreenView @JvmOverloads constructor(
         }
         if (aiVoiceBtnRect.contains(x, y)) {
             selectedTopIconIndex = -1
-            listener?.onAiVoiceSearchRequested()
+            if (isAiVoicePanelOpen) {
+                isAiVoicePanelOpen = false
+                SoundEffectEngine.playSelectApplet()
+                invalidate()
+            } else {
+                openAiVoicePanel()
+                listener?.onAiVoiceSearchRequested()
+            }
             return
         }
 
@@ -6241,6 +6276,11 @@ class LowerScreenView @JvmOverloads constructor(
                 listener?.onAppletClicked(applets[i])
                 return
             }
+        }
+
+        if (isAiVoicePanelOpen) {
+            handleAiVoicePanelTap(x, y)
+            return
         }
 
         // 若当前已展开原版 3DS 设置/滤镜面板，优先响应面板内的标签页、卡片与底部栏点击
@@ -7643,6 +7683,256 @@ class LowerScreenView @JvmOverloads constructor(
     }
 
 
+
+    fun openAiVoicePanel() {
+        if (isAllAppsDrawerOpen) isAllAppsDrawerOpen = false
+        if (isSettingsPanelOpen) closeSettingsPanel()
+        if (isGameDescriptionOpen) isGameDescriptionOpen = false
+        isAiVoicePanelOpen = true
+        SoundEffectEngine.playSelectApplet()
+        invalidate()
+    }
+
+    fun closeAiVoicePanel() {
+        if (isAiVoicePanelOpen) {
+            isAiVoicePanelOpen = false
+            invalidate()
+        }
+    }
+
+    private fun handleAiVoicePanelTap(x: Float, y: Float) {
+        if (aiPanelCloseBtnRect.contains(x, y)) {
+            isAiVoicePanelOpen = false
+            SoundEffectEngine.playSelectApplet()
+            invalidate()
+            return
+        }
+        if (aiPanelConfigBtnRect.contains(x, y)) {
+            SoundEffectEngine.playSelectApplet()
+            listener?.onAiVoiceOpenConfigRequested()
+            return
+        }
+        if (aiPanelQueryRect.contains(x, y)) {
+            SoundEffectEngine.playSelectApplet()
+            listener?.onAiVoiceInputTextRequested(aiVoiceQuery)
+            return
+        }
+        if (aiPanelMicBtnRect.contains(x, y)) {
+            SoundEffectEngine.playSelectApplet()
+            listener?.onAiVoiceToggleListenRequested()
+            return
+        }
+        if (aiPanelSearchBtnRect.contains(x, y)) {
+            SoundEffectEngine.playSelectApplet()
+            listener?.onAiVoiceExecuteSearchRequested(aiVoiceQuery)
+            return
+        }
+        for ((rect, kw) in aiPanelChipRects) {
+            if (rect.contains(x, y)) {
+                aiVoiceQuery = kw
+                SoundEffectEngine.playSelectApplet()
+                invalidate()
+                listener?.onAiVoiceExecuteSearchRequested(kw)
+                return
+            }
+        }
+        for ((cardRect, launchRect, match) in aiPanelResultRects) {
+            if (launchRect.contains(x, y)) {
+                isAiVoicePanelOpen = false
+                SoundEffectEngine.playSelectApplet()
+                invalidate()
+                listener?.onAiVoiceResultSelected(match, autoLaunch = true)
+                return
+            }
+            if (cardRect.contains(x, y)) {
+                isAiVoicePanelOpen = false
+                SoundEffectEngine.playSelectApplet()
+                invalidate()
+                listener?.onAiVoiceResultSelected(match, autoLaunch = false)
+                return
+            }
+        }
+    }
+
+    private fun drawAiVoicePanel(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        gridTop: Float,
+        gridBottom: Float,
+        bottomBarH: Float
+    ) {
+        val margin = 16f
+        val panelRect = RectF(margin, gridTop, w - margin, gridBottom)
+
+        // 1. 与当前 3DS 主题一致的舞台内凹容器
+        paint.style = Paint.Style.FILL
+        paint.color = currentTheme.slotFillColor
+        paint.alpha = 245
+        canvas.drawRoundRect(panelRect, 20f, 20f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = currentTheme.slotBorderColor
+        canvas.drawRoundRect(panelRect, 20f, 20f, paint)
+        paint.style = Paint.Style.FILL
+
+        val pad = 16f
+        val cLeft = panelRect.left + pad
+        val cRight = panelRect.right - pad
+        var curY = panelRect.top + pad
+
+        // 2. 顶部标题行 + 模型配置按钮
+        val headerH = (panelRect.height() * 0.11f).coerceIn(32f, 44f)
+        val cfgW = (w * 0.18f).coerceIn(106f, 156f)
+        aiPanelConfigBtnRect.set(cRight - cfgW, curY, cRight, curY + headerH)
+        draw3dsSculptedDockButton(canvas, aiPanelConfigBtnRect, 12f, isPrimary = false, accentOverride = currentTheme.cursorMainColor)
+        textPaint.color = currentTheme.textPrimaryColor
+        textPaint.textSize = (headerH * 0.40f).coerceIn(11f, 15f)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("⚙️ 模型配置", aiPanelConfigBtnRect.centerX(), aiPanelConfigBtnRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+
+        textPaint.color = currentTheme.textPrimaryColor
+        textPaint.textSize = (headerH * 0.50f).coerceIn(14f, 20f)
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText("🎙️ AI 语音点播 · 语义找游戏", cLeft, curY + headerH * 0.52f - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+        curY += headerH + 8f
+
+        // 3. 输入框 + 说话 + 搜索按钮行
+        val rowH = (panelRect.height() * 0.135f).coerceIn(38f, 52f)
+        val btnW = (w * 0.145f).coerceIn(88f, 132f)
+        val btnGap = 8f
+        aiPanelSearchBtnRect.set(cRight - btnW, curY, cRight, curY + rowH)
+        aiPanelMicBtnRect.set(aiPanelSearchBtnRect.left - btnGap - btnW, curY, aiPanelSearchBtnRect.left - btnGap, curY + rowH)
+        aiPanelQueryRect.set(cLeft, curY, aiPanelMicBtnRect.left - btnGap, curY + rowH)
+
+        // 输入胶囊
+        draw3dsSculptedDockButton(canvas, aiPanelQueryRect, 14f, isPrimary = false, accentOverride = currentTheme.slotBorderColor)
+        textPaint.textSize = (rowH * 0.36f).coerceIn(12f, 16f)
+        textPaint.textAlign = Paint.Align.LEFT
+        val qDisplay = if (aiVoiceQuery.isNotBlank()) aiVoiceQuery else "点击输入，或点右侧「说话」..."
+        textPaint.color = if (aiVoiceQuery.isNotBlank()) currentTheme.textPrimaryColor else currentTheme.textSecondaryColor
+        val maxQW = aiPanelQueryRect.width() - 24f
+        canvas.drawText(ellipsizeText(qDisplay, textPaint, maxQW), aiPanelQueryRect.left + 14f, aiPanelQueryRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+
+        // 说话按钮
+        val micAccent = if (aiVoiceIsListening) Color.parseColor("#EF4444") else currentTheme.cursorMainColor
+        draw3dsSculptedDockButton(canvas, aiPanelMicBtnRect, 14f, isPrimary = true, accentOverride = micAccent)
+        textPaint.color = micAccent
+        textPaint.textSize = (rowH * 0.36f).coerceIn(12f, 16f)
+        textPaint.textAlign = Paint.Align.CENTER
+        val micTxt = if (aiVoiceIsListening) "⏹️ 聆听中" else "🎙️ 说话"
+        canvas.drawText(micTxt, aiPanelMicBtnRect.centerX(), aiPanelMicBtnRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+
+        // 匹配按钮
+        draw3dsSculptedDockButton(canvas, aiPanelSearchBtnRect, 14f, isPrimary = false, accentOverride = currentTheme.cursorMainColor)
+        textPaint.color = currentTheme.textPrimaryColor
+        canvas.drawText("🔍 匹配", aiPanelSearchBtnRect.centerX(), aiPanelSearchBtnRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+        curY += rowH + 6f
+
+        // 4. 状态提示文字
+        textPaint.color = currentTheme.textSecondaryColor
+        textPaint.textSize = (panelRect.height() * 0.042f).coerceIn(11f, 14f)
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText(ellipsizeText(aiVoiceStatusText, textPaint, cRight - cLeft), cLeft + 4f, curY + textPaint.textSize, textPaint)
+        curY += textPaint.textSize * 1.45f
+
+        // 5. 快捷口述芯片行
+        aiPanelChipRects.clear()
+        val chips = listOf("打开马里奥赛车7", "动作冒险", "塞尔达系列", "适合睡前玩的RPG", "宝可梦")
+        val chipH = (panelRect.height() * 0.095f).coerceIn(26f, 34f)
+        var chipX = cLeft
+        textPaint.textSize = (chipH * 0.44f).coerceIn(10.5f, 13.5f)
+        textPaint.textAlign = Paint.Align.CENTER
+        for (kw in chips) {
+            val cw = textPaint.measureText(kw) + 22f
+            if (chipX + cw > cRight) break
+            val cr = RectF(chipX, curY, chipX + cw, curY + chipH)
+            aiPanelChipRects.add(Pair(cr, kw))
+            draw3dsSculptedDockButton(canvas, cr, chipH / 2f, isPrimary = false, accentOverride = currentTheme.slotBorderColor)
+            textPaint.color = currentTheme.textPrimaryColor
+            canvas.drawText(kw, cr.centerX(), cr.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+            chipX += cw + 8f
+        }
+        curY += chipH + 8f
+
+        // 6. 匹配结果卡片区（2列 × 2行最多4张，跟随当前主题配色）
+        aiPanelResultRects.clear()
+        val resBottom = panelRect.bottom - pad
+        val availResH = (resBottom - curY).coerceAtLeast(40f)
+        if (aiVoiceResults.isEmpty()) {
+            val emptyRect = RectF(cLeft, curY, cRight, resBottom)
+            paint.style = Paint.Style.FILL
+            paint.color = currentTheme.slotFillColor
+            paint.alpha = 170
+            canvas.drawRoundRect(emptyRect, 14f, 14f, paint)
+            paint.alpha = 255
+            textPaint.color = currentTheme.textSecondaryColor
+            textPaint.textSize = (availResH * 0.14f).coerceIn(12f, 16f)
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("说出或点选上方标签，AI 将为你精准定位/启动游戏", emptyRect.centerX(), emptyRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+        } else {
+            val showList = aiVoiceResults.take(4)
+            val cols = 2
+            val rows = 2
+            val gapX = 10f
+            val gapY = 8f
+            val cardW = (cRight - cLeft - gapX) / cols
+            val cardH = (availResH - gapY) / rows
+            for (i in showList.indices) {
+                val match = showList[i]
+                val col = i % cols
+                val row = i / cols
+                val cl = cLeft + col * (cardW + gapX)
+                val ct = curY + row * (cardH + gapY)
+                val cr = RectF(cl, ct, cl + cardW, ct + cardH)
+
+                draw3dsSculptedDockButton(canvas, cr, 14f, isPrimary = false, accentOverride = currentTheme.cursorMainColor)
+
+                val lBtnW = (cardW * 0.24f).coerceIn(58f, 84f)
+                val lBtnH = (cardH * 0.56f).coerceIn(26f, 38f)
+                val lRect = RectF(cr.right - lBtnW - 10f, cr.centerY() - lBtnH / 2f, cr.right - 10f, cr.centerY() + lBtnH / 2f)
+                aiPanelResultRects.add(Triple(cr, lRect, match))
+
+                draw3dsSculptedDockButton(canvas, lRect, 10f, isPrimary = true, accentOverride = currentTheme.cursorMainColor)
+                textPaint.color = currentTheme.cursorMainColor
+                textPaint.textSize = (lBtnH * 0.42f).coerceIn(11f, 14f)
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText("▶ 启动", lRect.centerX(), lRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+
+                val infoMaxW = (lRect.left - cr.left - 18f).coerceAtLeast(40f)
+                textPaint.textAlign = Paint.Align.LEFT
+                textPaint.color = currentTheme.textPrimaryColor
+                textPaint.textSize = (cardH * 0.27f).coerceIn(13f, 17f)
+                canvas.drawText(ellipsizeText(match.game.slot.title, textPaint, infoMaxW), cr.left + 12f, cr.centerY() - cardH * 0.12f, textPaint)
+
+                textPaint.color = currentTheme.textSecondaryColor
+                textPaint.textSize = (cardH * 0.20f).coerceIn(10f, 13f)
+                val sub = "${match.game.slot.platformId} · ${match.note}"
+                canvas.drawText(ellipsizeText(sub, textPaint, infoMaxW), cr.left + 12f, cr.centerY() + cardH * 0.24f, textPaint)
+            }
+        }
+
+        // 7. 底部标准 3DS 返回栏
+        val barTop = h - bottomBarH
+        paint.style = Paint.Style.FILL
+        paint.color = currentTheme.bottomBarBgColor
+        canvas.drawRect(0f, barTop, w, h, paint)
+        aiPanelCloseBtnRect.set(margin, barTop + 8f, w - margin, h - 8f)
+        draw3dsSculptedDockButton(canvas, aiPanelCloseBtnRect, 16f, isPrimary = true, accentOverride = currentTheme.cursorMainColor)
+        textPaint.color = currentTheme.textPrimaryColor
+        textPaint.textSize = (bottomBarH * 0.34f).coerceIn(14f, 19f)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("◀ 返回 3DS 主桌面 (B 键)", aiPanelCloseBtnRect.centerX(), aiPanelCloseBtnRect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
+    }
+
+    private fun ellipsizeText(s: String, p: Paint, maxW: Float): String {
+        if (p.measureText(s) <= maxW) return s
+        var end = s.length
+        while (end > 1 && p.measureText(s.substring(0, end) + "…") > maxW) {
+            end--
+        }
+        return if (end <= 1) "…" else s.substring(0, end) + "…"
+    }
 
     fun openGameDescription() {
         if (isAllAppsDrawerOpen) {

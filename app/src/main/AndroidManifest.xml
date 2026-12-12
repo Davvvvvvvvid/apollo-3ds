@@ -37,6 +37,7 @@
         <package android:name="io.github.citra_emu" />
         <package android:name="io.github.lime3ds.android" />
         <package android:name="org.azahar_emu.azahar" />
+        <package android:name="io.github.rfandango.azahar" />
         <package android:name="io.github.mandarine3ds.mandarine" />
         <package android:name="com.dsemu.drastic" />
         <package android:name="me.magnum.melonds" />

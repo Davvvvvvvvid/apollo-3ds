@@ -229,7 +229,7 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
             }
         }
         StartupProfiler.detected3dsEmulatorPkg = repo.default3dsEmulatorPkg
-        StartupProfiler.detected3dsEmulatorLabel = queryAppLabel(repo.default3dsEmulatorPkg).ifBlank { "Citra MMJ" }
+        StartupProfiler.detected3dsEmulatorLabel = queryAppLabel(repo.default3dsEmulatorPkg).ifBlank { "Azahar RF" }
         StartupProfiler.detected3dsEmulatorInstalled = EmulatorLauncher.isPackageInstalled(packageManager, repo.default3dsEmulatorPkg)
 
         displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -727,7 +727,7 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
         lowerScreenView.hideGamesWithoutRom = repo.hideGamesWithoutRom
         lowerScreenView.default3dsEmulatorPkg = repo.default3dsEmulatorPkg
         lowerScreenView.defaultNdsEmulatorPkg = repo.defaultNdsEmulatorPkg
-        lowerScreenView.default3dsEmulatorLabel = queryAppLabel(repo.default3dsEmulatorPkg).ifBlank { "Citra MMJ" }
+        lowerScreenView.default3dsEmulatorLabel = queryAppLabel(repo.default3dsEmulatorPkg).ifBlank { "Azahar RF" }
         lowerScreenView.defaultNdsEmulatorLabel = queryAppLabel(repo.defaultNdsEmulatorPkg).ifBlank { "DraStic" }
         lowerScreenView.isSplitPreviewEnabled = repo.splitPreviewOnSingleScreen
         lowerScreenView.scanStorageScope = repo.scanStorageScope
@@ -1552,6 +1552,7 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
         val enteringVideoMode = if (hasBanner) !upperScreenView.isPreviewVideoPlaying else !isVideoAudioMode
 
         SoundEffectEngine.playSelectApplet()
+        SoundEffectEngine.stopBannerJingle()
 
         if (enteringVideoMode) {
             if (savedUpperMode3dsBeforeVideo == null) {
@@ -1825,9 +1826,161 @@ class MainActivity : AppCompatActivity(), LowerScreenView.Listener {
             .show()
     }
 
+    private var aiSpeechRecognizer: SpeechRecognizer? = null
+
     override fun onAiVoiceSearchRequested() {
-        SoundEffectEngine.playSelectApplet()
-        showAiVoiceSearchDialog()
+        val (key, _, model) = resolveEffectiveDeepSeekConfig()
+        lowerScreenView.aiVoiceStatusText = if (key.isNotBlank()) {
+            "🤖 已就绪：$model（可点击说话或输入想玩的游戏）"
+        } else {
+            "⚡ 本地极速语义模式（点击右上角可配置 DeepSeek）"
+        }
+        lowerScreenView.invalidate()
+    }
+
+    override fun onAiVoiceOpenConfigRequested() {
+        showAiVoiceConfigDialog {
+            val (k, _, m) = resolveEffectiveDeepSeekConfig()
+            lowerScreenView.aiVoiceStatusText = if (k.isNotBlank()) "🤖 已就绪：$m" else "⚡ 本地极速语义模式"
+            lowerScreenView.invalidate()
+        }
+    }
+
+    override fun onAiVoiceInputTextRequested(currentText: String) {
+        val ctx = dialogContext()
+        val input = EditText(ctx).apply {
+            setText(currentText)
+            setSelection(currentText.length)
+            hint = "如：打开马里奥赛车7 / 适合睡前玩的RPG"
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("🔍 输入想找的游戏或需求")
+            .setView(input)
+            .setPositiveButton("匹配") { _, _ ->
+                val q = input.text.toString().trim()
+                lowerScreenView.aiVoiceQuery = q
+                lowerScreenView.invalidate()
+                if (q.isNotEmpty()) {
+                    onAiVoiceExecuteSearchRequested(q)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    override fun onAiVoiceToggleListenRequested() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 9301)
+            lowerScreenView.aiVoiceStatusText = "🎤 请先允许录音权限，然后再次点击「说话」"
+            lowerScreenView.invalidate()
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            lowerScreenView.aiVoiceStatusText = "⚠️ 系统未内置原生语音识别服务，请点击左侧输入框打字"
+            lowerScreenView.invalidate()
+            return
+        }
+        if (lowerScreenView.aiVoiceIsListening) {
+            try { aiSpeechRecognizer?.stopListening() } catch (_: Throwable) {}
+            lowerScreenView.aiVoiceIsListening = false
+            lowerScreenView.invalidate()
+            return
+        }
+
+        try {
+            aiSpeechRecognizer?.destroy()
+            val sr = SpeechRecognizer.createSpeechRecognizer(this)
+            aiSpeechRecognizer = sr
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    lowerScreenView.aiVoiceIsListening = true
+                    lowerScreenView.aiVoiceStatusText = "🎤 请说出想玩的游戏（如：打开马里奥赛车7）..."
+                    lowerScreenView.invalidate()
+                }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {
+                    lowerScreenView.aiVoiceIsListening = false
+                    lowerScreenView.invalidate()
+                }
+                override fun onError(error: Int) {
+                    lowerScreenView.aiVoiceIsListening = false
+                    lowerScreenView.aiVoiceStatusText = "⚠️ 未听清或语音服务不可用 (code=$error)，可点击输入框打字"
+                    lowerScreenView.invalidate()
+                }
+                override fun onResults(results: Bundle?) {
+                    lowerScreenView.aiVoiceIsListening = false
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (spoken.isNotEmpty()) {
+                        lowerScreenView.aiVoiceQuery = spoken
+                        lowerScreenView.invalidate()
+                        onAiVoiceExecuteSearchRequested(spoken)
+                    } else {
+                        lowerScreenView.invalidate()
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (partial.isNotEmpty()) {
+                        lowerScreenView.aiVoiceQuery = partial
+                        lowerScreenView.invalidate()
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            sr.startListening(intent)
+        } catch (t: Throwable) {
+            lowerScreenView.aiVoiceIsListening = false
+            lowerScreenView.aiVoiceStatusText = "⚠️ 语音识别启动失败：${t.message ?: "未知错误"}"
+            lowerScreenView.invalidate()
+        }
+    }
+
+    override fun onAiVoiceExecuteSearchRequested(query: String) {
+        val cleanQ = query.trim()
+        if (cleanQ.isEmpty()) return
+        lowerScreenView.aiVoiceQuery = cleanQ
+        lowerScreenView.aiVoiceStatusText = "⏳ 正在通过 DeepSeek Flash 检索游戏库..."
+        lowerScreenView.aiVoiceResults = emptyList()
+        lowerScreenView.invalidate()
+
+        val (apiKey, baseUrl, model) = resolveEffectiveDeepSeekConfig()
+        AiGameVoiceSearchManager.searchGames(
+            query = cleanQ,
+            rootSlots = rootSlots,
+            folderItems = folderItems,
+            apiKey = apiKey,
+            baseUrl = baseUrl,
+            modelName = model,
+            callback = object : AiGameVoiceSearchManager.SearchCallback {
+                override fun onSuccess(result: AiGameVoiceSearchManager.SearchResult) {
+                    val tag = if (result.usedAi) "🤖 AI" else "⚡ 本地"
+                    lowerScreenView.aiVoiceStatusText = "$tag：${result.reason}"
+                    lowerScreenView.aiVoiceResults = result.items
+                    lowerScreenView.invalidate()
+
+                    if (result.intent == "launch" && result.items.size == 1) {
+                        lowerScreenView.closeAiVoicePanel()
+                        navigateAndSelectAiMatch(result.items[0], autoLaunch = true)
+                    }
+                }
+
+                override fun onError(message: String) {
+                    lowerScreenView.aiVoiceStatusText = "⚠️ $message"
+                    lowerScreenView.invalidate()
+                }
+            }
+        )
+    }
+
+    override fun onAiVoiceResultSelected(item: AiGameVoiceSearchManager.MatchedGameItem, autoLaunch: Boolean) {
+        navigateAndSelectAiMatch(item, autoLaunch = autoLaunch)
     }
 
     private fun resolveEffectiveDeepSeekConfig(): Triple<String, String, String> {

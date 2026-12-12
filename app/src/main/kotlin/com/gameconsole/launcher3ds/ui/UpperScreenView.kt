@@ -189,6 +189,23 @@ class UpperScreenView @JvmOverloads constructor(
         if (changed || newSlot != null) {
             syncVideoPlayback(immediate = immediateVideo)
             syncCgfxBannerPlayback(newSlot)
+            // 非 3DS 游戏在居中 Logo 模式下，停稳 250ms 后试听 4 秒视频音轨（不切视频画面，4 秒后自动停止）
+            if (newSlot != null && !is3dsSlot(newSlot) &&
+                upperDisplayMode == UpperDisplayMode.LOGO_TITLE &&
+                !isPreviewVideoPlaying && !isVideoAudioEnabled &&
+                newSlot.videoPath.isNotBlank()
+            ) {
+                val snippetTargetId = newSlot.id
+                val snippetPath = newSlot.videoPath
+                videoDebounceHandler.postDelayed({
+                    if (isHostResumed && selectedSlot?.id == snippetTargetId &&
+                        upperDisplayMode == UpperDisplayMode.LOGO_TITLE &&
+                        !isPreviewVideoPlaying && !isVideoAudioEnabled
+                    ) {
+                        SoundEffectEngine.playPreviewSnippet(snippetPath, 4000L)
+                    }
+                }, 250L)
+            }
         }
         invalidate()
     }
@@ -335,7 +352,12 @@ class UpperScreenView @JvmOverloads constructor(
     }
 
     private fun resolveEffectiveDisplayMode(slot: GridSlotItem?): UpperDisplayMode {
-        return if (is3dsSlot(slot)) upperDisplayMode3ds else upperDisplayModeOther
+        if (is3dsSlot(slot)) return upperDisplayMode3ds
+        // 当 3DS 开启原系统效果且未点击视频播放图标时，所有非 3DS 平台（含 NDS / GBA 等）统一居中显示 Logo + 上下轻微晃动
+        if (upperDisplayMode3ds == UpperDisplayMode.SYSTEM_3DS && !isPreviewVideoPlaying && !isVideoAudioEnabled) {
+            return UpperDisplayMode.LOGO_TITLE
+        }
+        return upperDisplayModeOther
     }
 
     private fun refreshActiveUpperDisplayMode() {
@@ -1078,9 +1100,17 @@ class UpperScreenView @JvmOverloads constructor(
                         val v = if (!isBannerNow && isVideoAudioEnabled) 1f else 0f
                         player.setVolume(v, v)
                         player.start()
-                        isVideoFrameReady = true
-                        videoTextureView.animate().alpha(1f).setDuration(220).start()
-                        invalidate()
+                        // 不在 onPrepared 提前显示，避免闪出上一个视频残留帧；等待 MEDIA_INFO_VIDEO_RENDERING_START 真正首帧上屏后再丝滑淡入
+                        val preparedPath = targetVideo
+                        videoDebounceHandler.postDelayed({
+                            if (!isVideoFrameReady && currentVideoPath == preparedPath && videoPlayer === player && isHostResumed && isStageApplet(activeApplet)) {
+                                isVideoFrameReady = true
+                                videoTextureView.animate().cancel()
+                                videoTextureView.alpha = 0f
+                                videoTextureView.animate().alpha(1f).setDuration(220L).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                                invalidate()
+                            }
+                        }, 180L)
                     } catch (_: Exception) {
                     }
                 } else {
@@ -1102,9 +1132,13 @@ class UpperScreenView @JvmOverloads constructor(
                 if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                     val isPureLogoMode = (upperDisplayMode == UpperDisplayMode.LOGO_ONLY || upperDisplayMode == UpperDisplayMode.LOGO_TITLE)
                     if (!isPureLogoMode) {
-                        isVideoFrameReady = true
-                        videoTextureView.animate().alpha(1f).setDuration(220).start()
-                        invalidate()
+                        if (!isVideoFrameReady) {
+                            isVideoFrameReady = true
+                            videoTextureView.animate().cancel()
+                            videoTextureView.alpha = 0f
+                            videoTextureView.animate().alpha(1f).setDuration(240L).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                            invalidate()
+                        }
                     } else {
                         isVideoFrameReady = false
                         videoTextureView.animate().cancel()
@@ -1285,11 +1319,9 @@ class UpperScreenView @JvmOverloads constructor(
                 canvas.restore()
             }
 
-            // 2) 若当前正在播放实机预览视频 (video.mp4) 或开启了滤镜，在预览窗右上角绘制微标（3DS 原系统模式与 3D 横幅动效彻底去掉右上角标签）
+            // 2) 去掉右上角视频原声/滤镜胶囊角标，保持画面 100% 纯净无遮挡
             val isPure3dsMode = (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS)
-            val isShowingCgfx = isCgfxVisible
-            val isShowingBanner = isShowingCgfx || (item.bannerAnimationPath.isNotBlank() && (!isPreviewVideoPlaying || item.videoPath.isBlank()))
-            val shouldDrawBadge = !isPure3dsMode && !isShowingBanner && !isShowingCgfx && ((isVideoFrameReady && videoTextureView.alpha > 0.5f) || videoFilter != VideoFilterType.NONE)
+            val shouldDrawBadge = false
             if (shouldDrawBadge) {
                 canvas.save()
                 if (heroTiltDeg != 0f) {
@@ -2212,7 +2244,6 @@ class UpperScreenView @JvmOverloads constructor(
                     videoTextureView.translationY = currentScreenAbsRect.top
                     videoTextureView.scaleX = currentScreenAbsRect.width() / baseW
                     videoTextureView.scaleY = currentScreenAbsRect.height() / baseH
-                    videoTextureView.alpha = 1f
                     applyVideoTransformIfNeeded()
                 } else {
                     videoTextureView.alpha = 0f
@@ -2228,11 +2259,11 @@ class UpperScreenView @JvmOverloads constructor(
                 // 👑 居中 Logo 展台：支持「纯Logo极简」、「Logo+纯文字标题」以及未提取到 3D Banner 时的自动回退
                 val showLogoWithTitle = (upperDisplayMode == UpperDisplayMode.LOGO_TITLE || isCgfxFallbackLogoMode)
                 val logoBmp = resolveSlotLogo(item) ?: resolveSlotBoxart(item) ?: resolveSlotIcon(item)
-                val cx = stageCenterX + tiltX * 0.4f
+                val cx = stageCenterX
                 val floatHeroY = kotlin.math.sin((animPhase + 0.35f) * 1.35f) * 8f
                 val cyOffset = if (showLogoWithTitle) -h * 0.055f else 0f
                 val cy = stageCenterY + cyOffset + floatHeroY
-                val curRotX = (boxRotAngleX * 0.40f + totalTiltY * 0.25f).coerceIn(-20f, 20f)
+                val curRotX = (boxRotAngleX * 0.40f).coerceIn(-20f, 20f)
 
                 videoTextureView.animate().cancel()
                 videoTextureView.alpha = 0f
@@ -2315,8 +2346,8 @@ class UpperScreenView @JvmOverloads constructor(
                     }
                     canvas.restore()
 
-                    // 3) 如果是「Logo+纯字标题」模式：绘制极简纯白大字标题（Switch/PS5 风格）
-                    if (upperDisplayMode == UpperDisplayMode.LOGO_TITLE) {
+                    // 3) 底部标题：当 3DS 原系统模式开启时，统一采用精致纯文字标题（固定高度不随 Logo 抖动）
+                    if (upperDisplayMode == UpperDisplayMode.LOGO_TITLE && upperDisplayMode3ds != UpperDisplayMode.SYSTEM_3DS) {
                         drawCleanStageTitleText(
                             canvas = canvas,
                             w = w,
@@ -2325,12 +2356,12 @@ class UpperScreenView @JvmOverloads constructor(
                             title = item.title,
                             subtitle = item.subtitle.ifBlank { item.publisher }
                         )
-                    } else if (isCgfxFallbackLogoMode) {
+                    } else if (isCgfxFallbackLogoMode || upperDisplayMode == UpperDisplayMode.LOGO_TITLE) {
                         draw3dsSpeechBubblePlate(
                             canvas = canvas,
                             w = w,
                             h = h,
-                            stageBottomY = heroRect.bottom + 8f,
+                            stageBottomY = (stageCenterY + cyOffset + maxLogoH * 0.5f + 8f),
                             title = item.title,
                             subtitle = "",
                             platformBadge = "",
@@ -2497,7 +2528,6 @@ class UpperScreenView @JvmOverloads constructor(
                 videoTextureView.scaleX = currentScreenAbsRect.width() / baseW
                 videoTextureView.scaleY = currentScreenAbsRect.height() / baseH
                 videoTextureView.rotationY = heroTiltDeg
-                videoTextureView.alpha = 1f
                 applyVideoTransformIfNeeded()
             } else {
                 videoTextureView.alpha = 0f
@@ -2755,23 +2785,7 @@ class UpperScreenView @JvmOverloads constructor(
                 if (heroTiltDeg != 0f) {
                     canvas.concat(buildHeroTiltMatrix(screenRect.centerX(), screenRect.centerY(), heroTiltDeg))
                 }
-                val bezelPad = 4.5f
-                val outerScreen = RectF(
-                    screenRect.left - bezelPad,
-                    screenRect.top - bezelPad,
-                    screenRect.right + bezelPad,
-                    screenRect.bottom + bezelPad
-                )
-                paint.color = Color.argb(70, 12, 20, 32)
-                canvas.drawRoundRect(
-                    RectF(outerScreen.left + 6f, outerScreen.top + 8f, outerScreen.right + 2f, outerScreen.bottom + 8f),
-                    20f,
-                    20f,
-                    paint
-                )
-                paint.color = Color.argb(245, 255, 255, 255)
-                canvas.drawRoundRect(outerScreen, 18f, 18f, paint)
-
+                // 彻底去掉白色边框与底部阴影，仅保留纯净无边框全息悬浮屏
                 canvas.save()
                 clipPath.reset()
                 clipPath.addRoundRect(screenRect, 14f, 14f, Path.Direction.CW)
@@ -2784,9 +2798,11 @@ class UpperScreenView @JvmOverloads constructor(
                         upperDisplayMode != UpperDisplayMode.LOGO_TITLE
 
                 if (hasVideoPreview) {
-                    // 有视频预览：电视屏幕保持纯净深黑屏幕底色，静待视频首帧秒出，绝不闪现2D封面
-                    paint.color = Color.BLACK
-                    canvas.drawRect(screenRect, paint)
+                    // 仅在视频首帧未就绪时填充深黑底色；首帧就绪后不画垫底黑框，彻底消除边缘黑边
+                    if (!isVideoFrameReady || videoTextureView.alpha < 0.5f) {
+                        paint.color = Color.BLACK
+                        canvas.drawRect(screenRect, paint)
+                    }
                 } else {
                     // 仅在游戏完全没有视频预览时，才回退显示静态艺术截图或封面+Logo
                     bitmapPaint.colorFilter = activeVideoColorFilter
@@ -3032,7 +3048,8 @@ class UpperScreenView @JvmOverloads constructor(
         val centerX = w * 0.5f
 
         // 彻底移除底板背景色、胶囊主体、流光翼带与描边，让文字纯粹自然地与上屏背景融为一体
-        val isPure3ds = (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS)
+        val isPure3ds = (upperDisplayMode == UpperDisplayMode.SYSTEM_3DS ||
+            (upperDisplayMode == UpperDisplayMode.LOGO_TITLE && upperDisplayMode3ds == UpperDisplayMode.SYSTEM_3DS))
         val isHeroMode = (upperDisplayMode == UpperDisplayMode.LOGO_HERO)
         val baseTitleSize = when {
             isPure3ds -> (h * 0.048f).coerceIn(20f, 30f)

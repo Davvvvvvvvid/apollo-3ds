@@ -303,6 +303,61 @@ object SoundEffectEngine {
         }
     }
 
+    /**
+     * 🎵 非 3DS 游戏选中时播放 4 秒预览音轨试听（只播音轨不占视频 Surface，4 秒后自动停止）
+     */
+    fun playPreviewSnippet(mediaPath: String, durationMs: Long = 4000L) {
+        if (!sfxEnabled || mediaPath.isBlank()) return
+        val file = File(mediaPath)
+        if (!file.exists() || file.length() <= 1024) return
+        val vol = (sfxVolume * 0.85f).coerceIn(0f, 1f)
+        sfxExecutor.execute {
+            try {
+                synchronized(this) {
+                    bannerJinglePlayer?.release()
+                    val mp = MediaPlayer()
+                    bannerJinglePlayer = mp
+                    mp.setDataSource(file.absolutePath)
+                    mp.setVolume(vol, vol)
+                    mp.setOnPreparedListener { player ->
+                        try {
+                            val totalMs = player.duration
+                            if (totalMs > 5500) {
+                                player.seekTo(2000)
+                            }
+                            player.start()
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                sfxExecutor.execute {
+                                    synchronized(this@SoundEffectEngine) {
+                                        if (bannerJinglePlayer === player) {
+                                            try { player.stop() } catch (_: Exception) {}
+                                            try { player.release() } catch (_: Exception) {}
+                                            bannerJinglePlayer = null
+                                        }
+                                    }
+                                }
+                            }, durationMs)
+                        } catch (_: Exception) {}
+                    }
+                    mp.setOnCompletionListener { player ->
+                        try { player.release() } catch (_: Exception) {}
+                        synchronized(this@SoundEffectEngine) {
+                            if (bannerJinglePlayer === player) bannerJinglePlayer = null
+                        }
+                    }
+                    mp.setOnErrorListener { player, _, _ ->
+                        try { player.release() } catch (_: Exception) {}
+                        synchronized(this@SoundEffectEngine) {
+                            if (bannerJinglePlayer === player) bannerJinglePlayer = null
+                        }
+                        true
+                    }
+                    mp.prepareAsync()
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     fun updateTheme(theme: Theme3DS, customAudioFile: String = "") {
         currentThemeNotes = theme.bgmScaleNotes
         if (customAudioFile != customBgmPath) {

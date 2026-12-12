@@ -1432,7 +1432,7 @@ class LauncherRepository(private val context: Context) {
             if (id in 0 until UpperDisplayMode.entries.size) {
                 return UpperDisplayMode.fromId(id)
             }
-            return UpperDisplayMode.BOXART_3D
+            return UpperDisplayMode.LOGO_TITLE
         }
         set(mode) {
             val showBox = (mode == UpperDisplayMode.BOXART_3D || mode == UpperDisplayMode.DUAL_HYBRID)
@@ -1471,8 +1471,8 @@ class LauncherRepository(private val context: Context) {
         set(value) = prefs.edit().putString(KEY_AI_DEEPSEEK_BASE_URL, value.trim().ifBlank { "https://api.deepseek.com/v1" }).apply()
 
     var aiDeepSeekModel: String
-        get() = (prefs.getString(KEY_AI_DEEPSEEK_MODEL, "deepseek-chat") ?: "deepseek-chat").ifBlank { "deepseek-chat" }
-        set(value) = prefs.edit().putString(KEY_AI_DEEPSEEK_MODEL, value.trim().ifBlank { "deepseek-chat" }).apply()
+        get() = (prefs.getString(KEY_AI_DEEPSEEK_MODEL, "deepseek-v4.1-flash") ?: "deepseek-v4.1-flash").ifBlank { "deepseek-v4.1-flash" }
+        set(value) = prefs.edit().putString(KEY_AI_DEEPSEEK_MODEL, value.trim().ifBlank { "deepseek-v4.1-flash" }).apply()
 
     var videoHeroTiltAngle: Int
         get() = prefs.getInt(KEY_VIDEO_HERO_TILT_ANGLE, 16).coerceIn(0, 35)
@@ -1817,7 +1817,7 @@ class LauncherRepository(private val context: Context) {
         set(value) = prefs.edit().putString(KEY_CUSTOM_BGM_PATH, value).apply()
 
     var default3dsEmulatorPkg: String
-        get() = prefs.getString(KEY_DEFAULT_3DS_EMU, "") ?: ""
+        get() = (prefs.getString(KEY_DEFAULT_3DS_EMU, "io.github.rfandango.azahar") ?: "io.github.rfandango.azahar").ifBlank { "io.github.rfandango.azahar" }
         set(value) = prefs.edit().putString(KEY_DEFAULT_3DS_EMU, value).apply()
 
     var defaultNdsEmulatorPkg: String
@@ -3493,6 +3493,7 @@ class LauncherRepository(private val context: Context) {
         val pm = context.packageManager
         val priorityPackages = listOf(
             "com.gameconsole.apollo",
+            "io.github.rfandango.azahar",
             "org.azahar_emu.azahar",
             "io.github.lime3ds.android",
             "org.citra.citra_emu",

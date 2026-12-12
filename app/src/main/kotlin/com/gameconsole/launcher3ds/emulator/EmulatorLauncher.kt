@@ -26,6 +26,7 @@ data class EmulatorCandidate(
 object EmulatorLauncher {
 
     val KNOWN_3DS_EMULATORS = listOf(
+        EmulatorCandidate("Azahar RF (3DS 默认推荐)", "io.github.rfandango.azahar", PlatformType.N3DS, "org.citra.citra_emu.activities.EmulationActivity"),
         EmulatorCandidate("Citra MMJ (推荐掌机版)", "org.citra.emu", PlatformType.N3DS, "org.citra.emu.ui.EmulationActivity"),
         EmulatorCandidate("Citra 官方正式版", "org.citra.citra_emu", PlatformType.N3DS, "org.citra.citra_emu.activities.EmulationActivity"),
         EmulatorCandidate("Citra Canary (实验版)", "org.citra.citra_emu.canary", PlatformType.N3DS, "org.citra.citra_emu.activities.EmulationActivity"),

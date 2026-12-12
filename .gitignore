@@ -15,3 +15,4 @@ keystore.properties
 # releases/
 !releases/
 !releases/*.apk
+releases/Launcher3DS.apk
